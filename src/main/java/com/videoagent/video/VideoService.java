@@ -3,6 +3,9 @@ package com.videoagent.video;
 import com.videoagent.AppProperties;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -26,12 +29,59 @@ public class VideoService {
 
     private final VideoAssetRepository repository;
     private final VideoProcessor processor;
+    private final LinkDownloader linkDownloader;
     private final Path storageDir;
 
-    public VideoService(VideoAssetRepository repository, VideoProcessor processor, AppProperties props) {
+    public VideoService(VideoAssetRepository repository, VideoProcessor processor, LinkDownloader linkDownloader,
+                        AppProperties props) {
         this.repository = repository;
         this.processor = processor;
+        this.linkDownloader = linkDownloader;
         this.storageDir = Path.of(props.storageDir()).toAbsolutePath();
+    }
+
+    /**
+     * M3: import a direct video link (https URL of the file itself), optionally with an .srt link.
+     * Only the URL is checked here; the download runs in the background job, like transcription.
+     */
+    public VideoAsset importLink(String url, String subtitleUrl) throws IOException {
+        URI uri = checked(url);
+        boolean hasSubtitle = subtitleUrl != null && !subtitleUrl.isBlank();
+        if (hasSubtitle) checked(subtitleUrl);
+
+        String name = fileNameOf(uri);
+        String ext = extensionOf(name);
+        if (!VIDEO_EXTENSIONS.contains(ext)) ext = "mp4"; // links often have no extension; ffprobe checks later
+
+        VideoAsset video = new VideoAsset();
+        video.setTitle(name.isBlank() ? uri.getHost() : name);
+        video.setSource(uri.toString());
+        video.setSubtitleUrl(hasSubtitle ? subtitleUrl.trim() : null);
+        video.setStatus(VideoStatus.UPLOADED);
+        video.setFilePath("pending");
+        video = repository.save(video);
+
+        Files.createDirectories(storageDir);
+        video.setFilePath(storageDir.resolve(video.getId() + "." + ext).toString());
+        if (hasSubtitle) video.setSubtitlePath(storageDir.resolve(video.getId() + ".srt").toString());
+        video = repository.save(video);
+
+        processor.process(video.getId()); // downloads, then the same steps as an upload
+        return video;
+    }
+
+    private URI checked(String url) {
+        try {
+            return linkDownloader.checkUrl(url);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    private static String fileNameOf(URI uri) {
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        String last = path.substring(path.lastIndexOf('/') + 1);
+        return URLDecoder.decode(last, StandardCharsets.UTF_8);
     }
 
     public VideoAsset upload(MultipartFile file, MultipartFile subtitle) throws IOException {

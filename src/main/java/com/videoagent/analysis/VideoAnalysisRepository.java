@@ -11,4 +11,6 @@ public interface VideoAnalysisRepository extends JpaRepository<VideoAnalysis, Lo
     boolean existsByVideoIdAndStatus(Long videoId, AnalysisStatus status);
 
     List<VideoAnalysis> findByStatus(AnalysisStatus status);
+
+    List<VideoAnalysis> findByVideoIdOrderByIdDesc(Long videoId);
 }

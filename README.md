@@ -3,7 +3,7 @@
 上传一段中文演讲 / 课程 / 技术分享视频，得到带时间戳的逐字稿；后续里程碑在此基础上生成可点击回看的总结、观点与证据，以及按时长的原声精剪。
 
 技术栈：Java 21 · Spring Boot 3.3 · Spring Data JPA · H2（文件库）· FFmpeg · OpenAI 兼容语音转写接口 · 原生 HTML/JS 页面。
-M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析。
+M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析；M3 加了链接导入，以及能查上下文、按需抽帧看图的 Agent 模式。
 
 ## 里程碑进度
 
@@ -11,7 +11,7 @@ M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析。
 |---|---|---|
 | M1 转写与回跳 | 上传、后台处理、字幕导入或云端转写、播放器、可点击逐字稿、持久化 | ✅ 完成（见下方验证状态） |
 | M2 可独立阅读的总结 | 观点 + 证据 ID、完整总结、受众分析、只读转写基线、程序校验引用 | ✅ 代码完成（真实模型尚未跑，见 M2 验证状态） |
-| M3 链接与视觉补证 | 链接导入、上下文查询、按需抽帧看图、引用校验 | 待开始 |
+| M3 链接与视觉补证 | 链接导入、上下文查询、按需抽帧看图、引用校验 | ✅ 代码完成（真实视觉模型尚未跑，见 M3 验证状态） |
 | M4 原声精剪与局部改稿 | EditPlan → FFmpeg 裁剪 + 字幕重排、版本对比 | 待开始 |
 
 ## 本地运行
@@ -48,7 +48,15 @@ export LLM_MODEL=gpt-4o-mini                    # 或 deepseek-chat、qwen2.5:7b
 mvn spring-boot:run
 ```
 
-数据存在 `./data/`（H2 数据库 + 视频文件），重启不丢。
+M3 的 Agent 模式还会调用一个能看图的模型（同一个地址和密钥，只换模型名）：
+
+```bash
+export VISION_MODEL=qwen3-vl-plus               # 默认值。百炼：qwen3-vl-plus；OpenAI：gpt-4o-mini
+```
+
+百炼（通义）示例：`LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode`，`LLM_MODEL=qwen-plus`，`VISION_MODEL=qwen3-vl-plus`。
+
+数据存在 `./data/`（H2 数据库 + 视频文件 + Agent 截的画面），重启不丢。
 
 ## 处理流程（M1）
 
@@ -102,12 +110,48 @@ POST /api/videos/{id}/analysis      （视频必须已 READY，且配置了 LLM_
 
 程序只能保证引用**存在且合法**；引用的那几句话**是否真的支撑**这个观点，要在评测时人工看原片判断。
 
+## 处理流程（M3：链接导入 + Agent）
+
+**链接导入**：首页“粘贴视频链接”，或 `POST /api/videos/import {"url": "...mp4", "subtitleUrl": "...srt"}`。
+只支持 **https 直链**（打开就是视频文件本身）；B 站 / YouTube 这类网页分享链接要解析平台页面，没做。
+
+```
+POST /api/videos/import
+  → 校验 URL（只收 https；解析域名，内网 / 本机 / 云元数据地址直接 400）
+  → 写 video_asset(source=URL)，立即 202
+  → @Async 后台任务：下载（手动跟随 ≤3 次跳转，每一跳重新校验；超 2GB 中止；先写 .part 再改名）
+      → ffprobe 读不出时长 = 下到的不是视频（多半是网页），报错提示“请用直链”
+      → 之后和上传完全一样（字幕 / ASR → 句段）
+```
+
+**Agent 分析**：页面上“Agent 分析”按钮，或 `POST /api/videos/{id}/analysis?mode=agent`。
+
+```
+和基线同一个提示词 + 两个工具（Spring AI @Tool），输出格式完全一样：
+  getContext(segmentId, radius)          查某句前后原文，核对“提升三成”的比较对象和条件     每次分析 ≤10 次
+  lookAtFrames(fromId, toId, question)   在区间 1/4、2/4、3/4 处 ffmpeg 截 3 张图（768px）
+                                          → 视觉模型回答 question → 画面观察 V1、V2 …          每次分析 ≤4 次
+Spring AI 负责工具循环：模型要调工具 → 执行 Java 方法 → 结果发回 → 直到模型给出最终 JSON
+模型在观点的 visual 字段里引用 V1；CitationValidator 检查 V1 确实是本次分析里看过、且看成功的
+保存：观点 + 画面证据（claim_evidence.visual_key）+ frame_observation + 工具调用日志（JSON）
+```
+
+| 接口 | 说明 |
+|---|---|
+| `POST /api/videos/import` | 链接导入 |
+| `POST /api/videos/{id}/analysis?mode=agent` | Agent 分析（默认 `transcript-only` 基线） |
+| `GET /api/videos/{id}/analyses` | 这个视频所有分析（模式、引用有效率、工具次数、抽帧张数、耗时），页面下拉框切换对比 |
+| `GET /api/videos/{id}/analyses/{aid}` | 某一次分析的完整结果，含画面观察和工具日志 |
+| `GET /api/videos/{id}/analyses/{aid}/frames/V1/2` | V1 的第 2 张截图 |
+
 ### 数据表
 
 - `video_asset`：素材 ID、来源、文件路径、时长、状态、转写来源、错误信息
 - `transcript_segment`：视频 ID、序号、稳定 ID（`S0001`）、开始/结束毫秒、原文
 - `analysis`：视频 ID、状态、模式（`transcript-only`）、模型名、一句话结论、总结、受众（JSON）、引用统计、错误信息
-- `claim` + `claim_evidence`：观点、限定条件；每条证据存起止句段 ID 和**已换算好的**起止毫秒、短说明
+- `claim` + `claim_evidence`：观点、限定条件；每条证据存起止句段 ID 和**已换算好的**起止毫秒、短说明；M3 画面证据多一个 `visual_key`（V1）
+- `frame_observation`（M3）：分析 ID、V 编号、句段区间、截图时间点、问题、视觉模型回答、是否成功。截图文件在 `data/videos/frames/{分析ID}/V1_1.jpg`
+- `analysis` 在 M3 多了 `tool_call_count / frame_count / tool_log_json`，评测的“模型调用、抽帧次数”直接从库里取
 
 ## 设计取舍（面试时可以这样讲）
 
@@ -130,6 +174,16 @@ POST /api/videos/{id}/analysis      （视频必须已 READY，且配置了 LLM_
 - **每次分析新增一行，不覆盖。** M3 加了工具（上下文查询、抽帧）以后，可以拿同一视频的“只读转写基线”和 Agent 版本对比。
   *Each run is a new row, so the transcript-only baseline can be compared with the M3 agent on the same video.*
 - **时间统一用毫秒存储**，只在播放器（秒）和 FFmpeg 边界换算。
+- **（M3）链接导入要防 SSRF。** 服务器替用户去请求一个用户给的 URL，如果不检查，别人可以让它去读内网或云服务器的元数据地址（169.254.169.254）。所以只收 https，先解析域名、拒绝内网/本机地址；跳转自己一跳一跳跟，每跳都重新检查。已知漏洞：检查和真正连接之间 DNS 可能被换（DNS rebinding），生产环境要在出口代理或连接时再校验。
+  *The server fetches a user-supplied URL, so it checks every hop (https only, no private/loopback/link-local addresses). DNS rebinding between check and connect is a known gap.*
+- **（M3）工具只有两个，且都有次数上限。** 工具越多模型越容易乱调；上限写在工具里面，超了就返回一句“次数已用完”，模型读到自然收尾，不需要在外面控制循环。工具出错（ID 不存在、看图失败）也是返回文字而不是抛异常，一次坏调用不会让整个分析失败。
+  *Two tools, each with a hard budget enforced inside the tool; errors come back as text the model can read, so one bad call never kills the run.*
+- **（M3）“按需”看画面，不是每秒截图。** 一小时视频每秒一帧是 3600 张图，太贵；只在模型判断“逐字稿说不清”时，对那几句截 3 张图。这也是 Agent 相对基线真正多出来的能力。
+  *Frames are pulled only where the transcript is not enough, not sampled for the whole video.*
+- **（M3）画面证据也要能校验。** 模型只能引用本次分析里真的看过、看成功的 V 编号；看图失败的观察存下来（方便复盘）但永远不能被引用。
+  *A frame citation is valid only if that observation was really made in this run and succeeded.*
+- **（M3）看图模型和对话模型共用一个 ChatClient，只按次覆盖模型名。** 百炼、OpenAI 都是“同一个地址 + 换 model”，不用再配一套密钥。
+- **（M3）每次分析都存工具日志。** 失败的那次最需要复盘，所以失败时也保存日志。
 
 ## 验证状态（M1）
 
@@ -152,3 +206,19 @@ POST /api/videos/{id}/analysis      （视频必须已 READY，且配置了 LLM_
 尚未验证（需要 API Key）：
 - **真实模型的输出质量**：观点是否抓得准、引用是否真的支撑观点、受众判断是否有理由，都还没有用真模型跑过，也没有任何评测数字。
 - 评测计划：3 段不同结构的中文视频手工标注 + 1 段留出视频；指标 = 观点召回、引用有效率（程序自动算）、引用支撑率（人工）。
+
+## 验证状态（M3）
+
+已验证（2026-12-09，云端开发环境）：
+- `mvn test`：36 个测试通过（M2 的 23 个 + 链接校验 3 个 + 链接导入集成测试 3 个 + 工具 3 个 + 画面引用校验 2 个 + Agent 全流程 2 个）。
+  - 链接导入集成测试用本地 HTTP 服务：短链 302 跳到 .mp4 + .srt 链接 → READY，和上传结果一致；链到网页 → FAILED 并提示“用直链”；ftp:// → 400。
+  - 工具测试用真实 ffmpeg 截 tiny.mp4：区间 1–3 秒截在 1.5 / 2.0 / 2.5 秒；坏 ID、区间过长、看图失败、次数用完都返回文字不抛异常。
+- 真实 HTTPS 链接下载：从 raw.githubusercontent.com 导入本仓库的测试视频和 `samples/sample.srt`，READY，逐字稿点击能跳转；`https://127.0.0.1/…`、`https://169.254.169.254/…` 返回 400。
+- Spring AI 真实工具循环（本地假的 OpenAI 兼容服务）：请求里带上了 `getContext`、`lookAtFrames` 两个函数定义；模型要求调用后，程序执行并把结果作为 `tool` 消息发回；看图请求的模型名切成了 `qwen3-vl-plus`，3 张图以 `data:image/jpeg;base64,…` 发送；最终 JSON 被 `.entity()` 解析，引用不存在的 V7 被拒绝。
+- 浏览器验收（Playwright，90 秒样例 + 上面的假模型）：点紫色“画面 V1”跳到 45.0s 并高亮对应观察卡片；3 张截图画面上的计时器是 46 / 48 / 50，和截图时间点一致；点截图跳到那一帧；下拉框能在 Agent 与基线两次分析之间切换。截图见 PR。
+
+尚未验证（需要在本机用真实密钥跑）：
+- **百炼 `qwen-plus` 的工具调用 + `qwen3-vl-plus` 看图的真实效果**：模型会不会在该看画面时调用、看图回答准不准，都还没有数据。
+- 计划里的两个对照样例：一例“字幕缺关键信息、画面能补上”（例如“大家看这张图”后结果只在幻灯片上），一例“画面也不足以确认”（例如图太小看不清）。各跑一次基线、一次 Agent，记录引用有效率、工具次数、抽帧张数、耗时，人工判断画面证据是否真的支撑。
+- 尚未做：校验失败后让模型有限次数修订（计划里的“有界修订”）；网页分享链接解析。
+- `getContext` 对短视频是冗余的（整份逐字稿已经在提示词里），它的价值在长视频分段以后；评测时看模型是否真的调用、调用后结论是否更准。

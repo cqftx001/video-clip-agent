@@ -7,8 +7,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Baseline analyzer: one prompt that contains the whole transcript, no tools ("transcript-only").
- * M3 will add an agent with tools (context lookup, frames) and compare against this baseline.
+ * Two modes with the same output:
+ *  - baseline ("transcript-only", M2): one prompt with the whole transcript, no tools;
+ *  - agent (M3): the same prompt plus two tools (context lookup, look at frames) the model may call.
  *
  * Spring AI's .entity(AnalysisDraft.class) adds a JSON schema to the prompt and parses the reply
  * into the record, so there is no hand-written JSON parsing here.
@@ -31,6 +32,7 @@ public class SpringAiTranscriptAnalyzer implements TranscriptAnalyzer {
                - evidence：1–3 段证据。每段写 from 和 to 两个句段 ID（连续区间，单句时 to 与 from 相同），
                  以及 note（不超过 8 个字的说明，例如“实验前提”“结果演示”“反例”）。
                  如果结论和它的限定条件在视频的不同位置，两处都要作为证据列出。
+               - visual：画面观察编号列表（只有调用过看画面工具才会有），没有就写 []。
             4. audiences：2–3 条受众推荐。who 写具体人群，reason 写他们的需求和看完能得到什么，
                evidence 列出能说明这一点的句段 ID。
 
@@ -38,6 +40,25 @@ public class SpringAiTranscriptAnalyzer implements TranscriptAnalyzer {
             - 只能使用逐字稿里出现过的句段 ID，格式必须是 S 加 4 位数字，例如 S0007。
             - 不要写任何时间戳，时间由程序根据 ID 查出来。
             - 每段证据尽量短，只覆盖真正支撑观点的几句话，不要超过 8 句。
+            """;
+
+    /**
+     * M3 agent mode = the baseline prompt + when to use the two tools. Same output format, so both modes
+     * go through the same CitationValidator and can be compared on the same video.
+     */
+    static final String AGENT_EXTRA_PROMPT = """
+
+            你还可以调用两个工具（先查证，再输出最终 JSON）：
+            - getContext(segmentId, radius)：查看某句前后的原文。遇到“提升了三成”“比之前快”这类结论，
+              先核对指标、比较对象和实验条件，把条件写进 qualifier。
+            - lookAtFrames(fromId, toId, question)：截取该区间的画面，让视觉模型回答 question，返回画面观察 V1、V2…。
+              只在逐字稿说不清、必须看画面时才用，例如讲者说“看这张图”“大家看屏幕”“如图所示”“这里”，
+              或者关键数字、结果只出现在画面上。次数有限，不要为了凑证据去看画面。
+            画面观察的使用规则：
+            - 观察能确认的内容，才能写进观点；观察说“看不清/无法确认”时，不要据此下结论，
+              可以在 qualifier 里写“需回看画面确认”。
+            - 某个观点用到了画面观察，就在这个观点的 visual 字段里写观察编号，例如 ["V1"]；evidence 仍然要写句段 ID。
+              没用到画面就写空数组 []。summary 正文里只用 [S0012] 这种句段引用，不要写 V 编号。
             """;
 
     private final ChatClient chatClient;
@@ -57,6 +78,21 @@ public class SpringAiTranscriptAnalyzer implements TranscriptAnalyzer {
         return chatClient.prompt()
                 .system(SYSTEM_PROMPT)
                 .user(buildUserPrompt(title, segments))
+                .call()
+                .entity(AnalysisDraft.class);
+    }
+
+    /**
+     * Spring AI runs the tool loop for us: it sends the @Tool methods as function definitions, executes
+     * the calls the model asks for, sends the results back, and stops when the model returns the final
+     * answer, which .entity() then parses. Our tools enforce their own call budgets, so the loop ends.
+     */
+    @Override
+    public AnalysisDraft analyzeWithTools(String title, List<TranscriptSegment> segments, VideoTools tools) {
+        return chatClient.prompt()
+                .system(SYSTEM_PROMPT + AGENT_EXTRA_PROMPT)
+                .user(buildUserPrompt(title, segments))
+                .tools(tools)
                 .call()
                 .entity(AnalysisDraft.class);
     }

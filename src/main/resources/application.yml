@@ -1,5 +1,8 @@
 server:
   port: 8080
+  error:
+    # Show our own error text (e.g. "only https:// links are supported") to the page instead of a bare 400.
+    include-message: always
 
 spring:
   application:
@@ -56,3 +59,15 @@ app:
     max-transcript-chars: 60000
     # An evidence range longer than this many segments is too broad to "prove" one claim.
     max-evidence-span: 8
+  link:
+    # true turns off the internal-address (SSRF) check and allows http://. Only for tests / local demos.
+    allow-private-hosts: false
+    max-bytes: 2147483648
+  agent:
+    # M3 "look at frames" tool. Same base URL / key as the chat model; needs an image-capable model.
+    # Bailian (DashScope): qwen3-vl-plus. OpenAI: gpt-4o-mini.
+    vision-model: ${VISION_MODEL:qwen3-vl-plus}
+    # Hard limits per analysis run, so the agent cannot loop forever or run up the bill.
+    max-frame-calls: 4
+    frames-per-call: 3
+    max-context-calls: 10

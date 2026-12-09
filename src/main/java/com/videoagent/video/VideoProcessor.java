@@ -29,13 +29,15 @@ public class VideoProcessor {
     private final TranscriptService transcriptService;
     private final MediaTools mediaTools;
     private final SpeechToText speechToText;
+    private final LinkDownloader linkDownloader;
 
     public VideoProcessor(VideoAssetRepository videoRepository, TranscriptService transcriptService,
-                          MediaTools mediaTools, SpeechToText speechToText) {
+                          MediaTools mediaTools, SpeechToText speechToText, LinkDownloader linkDownloader) {
         this.videoRepository = videoRepository;
         this.transcriptService = transcriptService;
         this.mediaTools = mediaTools;
         this.speechToText = speechToText;
+        this.linkDownloader = linkDownloader;
     }
 
     @Async
@@ -49,7 +51,19 @@ public class VideoProcessor {
             videoRepository.save(video);
 
             Path videoFile = Path.of(video.getFilePath());
+            if (video.isFromLink()) {
+                // M3: link import. Download once; a retry after a later failure reuses the file.
+                if (!Files.exists(videoFile)) linkDownloader.download(video.getSource(), videoFile);
+                if (video.getSubtitleUrl() != null && !Files.exists(Path.of(video.getSubtitlePath()))) {
+                    linkDownloader.download(video.getSubtitleUrl(), Path.of(video.getSubtitlePath()));
+                }
+            }
             Long duration = mediaTools.probeDurationMs(videoFile);
+            if (duration == null && video.isFromLink()) {
+                // An HTML page instead of a video file is the usual mistake with links.
+                throw new IllegalStateException("The link did not return a playable video file "
+                        + "(use a direct link to the .mp4 itself, not a web page).");
+            }
             video.setDurationMs(duration);
 
             List<RawSegment> raw;

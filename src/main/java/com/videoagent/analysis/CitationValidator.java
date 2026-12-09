@@ -24,25 +24,39 @@ import java.util.regex.Pattern;
  * Invalid citations are removed; a claim left with no valid evidence is dropped.
  * The counts are kept so "citation validity" can be reported as a number in the eval.
  * Whether the cited text really SUPPORTS the claim is a semantic question: that is checked by hand in the eval.
+ *
+ * M3: in agent mode a claim may also cite frame observations ("V1"). Such a citation is valid only if
+ * that observation was really made in THIS run and the vision call succeeded; it is stored as an
+ * evidence range (the observation's segment range) with visualKey set, so the page can show the frames.
  */
 public class CitationValidator {
 
     /** Inline citations inside the summary text, e.g. "……成本下降了一半[S0012]". */
     static final Pattern INLINE = Pattern.compile("\\[(S\\d+)\\]");
     private static final Pattern KEY = Pattern.compile("[Ss]?0*(\\d{1,6})");
+    private static final Pattern VISUAL_KEY = Pattern.compile("[Vv]0*(\\d{1,3})");
+    private static final Pattern INLINE_VISUAL = Pattern.compile("\\[[Vv]\\d+\\]");
 
     private final Map<String, TranscriptSegment> byKey = new LinkedHashMap<>();
     private final Long durationMs;
     private final int maxSpan;
+    /** null in baseline mode: the visual field is ignored completely. */
+    private final Map<String, VideoTools.Observation> observations;
 
     private int total;
     private int valid;
     private final List<String> rejected = new ArrayList<>();
 
     public CitationValidator(List<TranscriptSegment> segments, Long durationMs, int maxSpan) {
+        this(segments, durationMs, maxSpan, null);
+    }
+
+    public CitationValidator(List<TranscriptSegment> segments, Long durationMs, int maxSpan,
+                             Map<String, VideoTools.Observation> observations) {
         for (TranscriptSegment s : segments) byKey.put(s.getSegKey(), s);
         this.durationMs = durationMs;
         this.maxSpan = maxSpan;
+        this.observations = observations;
     }
 
     public Result validate(AnalysisDraft draft) {
@@ -54,6 +68,12 @@ public class CitationValidator {
             for (EvidenceDraft e : nullSafe(c.evidence())) {
                 Evidence ok = check(e.from(), isBlank(e.to()) ? e.from() : e.to(), trim(e.note()));
                 if (ok != null) evidence.add(ok);
+            }
+            if (observations != null) {
+                for (String v : nullSafe(c.visual())) {
+                    Evidence ok = checkVisual(v);
+                    if (ok != null) evidence.add(ok);
+                }
             }
             if (evidence.isEmpty()) {
                 dropped++; // a claim we cannot point to in the video is not shown
@@ -80,6 +100,7 @@ public class CitationValidator {
     /** Keeps valid "[S0012]" markers (normalized), deletes the rest so the page never shows a dead link. */
     private String cleanSummary(String summary) {
         if (summary == null) return "";
+        summary = INLINE_VISUAL.matcher(summary).replaceAll(""); // frame IDs belong in claims, not in the text
         Matcher m = INLINE.matcher(summary);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
@@ -110,7 +131,18 @@ public class CitationValidator {
             return reject(to.getSegKey() + ": ends after the video");
         }
         valid++;
-        return new Evidence(from.getSegKey(), to.getSegKey(), from.getStartMs(), to.getEndMs(), note);
+        return new Evidence(from.getSegKey(), to.getSegKey(), from.getStartMs(), to.getEndMs(), note, null);
+    }
+
+    /** A frame observation citation: must exist in this run and the vision call must have succeeded. */
+    private Evidence checkVisual(String raw) {
+        total++;
+        Matcher m = raw == null ? null : VISUAL_KEY.matcher(raw.trim());
+        VideoTools.Observation o = (m != null && m.matches()) ? observations.get("V" + Integer.parseInt(m.group(1))) : null;
+        if (o == null) return reject(raw + ": unknown frame observation");
+        if (!o.ok()) return reject(raw + ": frame observation failed, cannot be cited");
+        valid++;
+        return new Evidence(o.fromKey(), o.toKey(), o.startMs(), o.endMs(), "画面", o.key());
     }
 
     private Evidence reject(String reason) {
@@ -138,7 +170,8 @@ public class CitationValidator {
         return s == null ? "" : s.trim();
     }
 
-    public record Evidence(String fromKey, String toKey, long startMs, long endMs, String note) {
+    /** visualKey is null for transcript evidence, "V1" etc. for a frame observation. */
+    public record Evidence(String fromKey, String toKey, long startMs, long endMs, String note, String visualKey) {
     }
 
     public record ValidClaim(String text, String qualifier, List<Evidence> evidence) {

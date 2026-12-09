@@ -23,7 +23,16 @@ public class EvidenceRange {
     @Column(length = 100)
     private String note;
 
+    /** M3: "V1" when this evidence is a frame observation, null for plain transcript evidence. */
+    @Column(length = 8)
+    private String visualKey;
+
     protected EvidenceRange() {
+    }
+
+    public EvidenceRange(String fromKey, String toKey, long startMs, long endMs, String note, String visualKey) {
+        this(fromKey, toKey, startMs, endMs, note);
+        this.visualKey = visualKey;
     }
 
     public EvidenceRange(String fromKey, String toKey, long startMs, long endMs, String note) {
@@ -35,7 +44,7 @@ public class EvidenceRange {
     }
 
     public static EvidenceRange from(CitationValidator.Evidence e) {
-        return new EvidenceRange(e.fromKey(), e.toKey(), e.startMs(), e.endMs(), e.note());
+        return new EvidenceRange(e.fromKey(), e.toKey(), e.startMs(), e.endMs(), e.note(), e.visualKey());
     }
 
     public String getFromKey() { return fromKey; }
@@ -43,4 +52,5 @@ public class EvidenceRange {
     public long getStartMs() { return startMs; }
     public long getEndMs() { return endMs; }
     public String getNote() { return note; }
+    public String getVisualKey() { return visualKey; }
 }

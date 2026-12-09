@@ -4,7 +4,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /** Settings under the "app" prefix in application.yml. */
 @ConfigurationProperties(prefix = "app")
-public record AppProperties(String storageDir, String ffmpegPath, String ffprobePath, Asr asr, Analysis analysis) {
+public record AppProperties(String storageDir, String ffmpegPath, String ffprobePath, Asr asr, Analysis analysis,
+                            Link link, Agent agent) {
 
     public record Asr(String baseUrl, String apiKey, String model, String language, String prompt) {
         public boolean configured() {
@@ -13,5 +14,13 @@ public record AppProperties(String storageDir, String ffmpegPath, String ffprobe
     }
 
     public record Analysis(int maxTranscriptChars, int maxEvidenceSpan) {
+    }
+
+    /** M3 link import. allowPrivateHosts is only for tests / local demos (it turns off the SSRF check). */
+    public record Link(boolean allowPrivateHosts, long maxBytes) {
+    }
+
+    /** M3 agent mode: which vision model reads the frames, and hard limits on tool calls per run. */
+    public record Agent(String visionModel, int maxFrameCalls, int framesPerCall, int maxContextCalls) {
     }
 }

@@ -22,7 +22,7 @@ public class VideoAnalysis {
     @Column(nullable = false)
     private AnalysisStatus status;
 
-    /** "transcript-only" for the M2 baseline. */
+    /** "transcript-only" (M2 baseline) or "agent" (M3: may call getContext / lookAtFrames). */
     @Column(nullable = false)
     private String mode;
 
@@ -55,6 +55,13 @@ public class VideoAnalysis {
     private String errorMessage;
 
     private long llmMillis;
+
+    // M3 agent mode: how many tools were called / frames extracted, and the full tool log (JSON) for replay.
+    private int toolCallCount;
+    private int frameCount;
+
+    @Lob
+    private String toolLogJson;
 
     @Column(nullable = false)
     private Instant createdAt;
@@ -94,6 +101,12 @@ public class VideoAnalysis {
         this.finishedAt = Instant.now();
     }
 
+    public void recordTools(int toolCallCount, int frameCount, String toolLogJson) {
+        this.toolCallCount = toolCallCount;
+        this.frameCount = frameCount;
+        this.toolLogJson = toolLogJson;
+    }
+
     public Long getId() { return id; }
     public Long getVideoId() { return videoId; }
     public AnalysisStatus getStatus() { return status; }
@@ -108,6 +121,9 @@ public class VideoAnalysis {
     public String getRejectedCitations() { return rejectedCitations; }
     public String getErrorMessage() { return errorMessage; }
     public long getLlmMillis() { return llmMillis; }
+    public int getToolCallCount() { return toolCallCount; }
+    public int getFrameCount() { return frameCount; }
+    public String getToolLogJson() { return toolLogJson; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getFinishedAt() { return finishedAt; }
 }

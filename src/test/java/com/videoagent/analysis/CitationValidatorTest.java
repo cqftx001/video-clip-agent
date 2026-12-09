@@ -135,4 +135,39 @@ class CitationValidatorTest {
         assertThat(CitationValidator.normalize("")).isNull();
         assertThat(CitationValidator.normalize(null)).isNull();
     }
+
+    // ---------- M3: frame observations ----------
+
+    private static VideoTools.Observation obs(String key, boolean ok) {
+        return new VideoTools.Observation(key, "S0007", "S0008", 30_000, 40_000, List.of(35_000L), "图上写了什么",
+                ok ? "图上写着 38%" : "看画面失败：timeout", ok);
+    }
+
+    @Test
+    void visualCitationMustBeAnObservationOfThisRun() {
+        var observations = java.util.Map.of("V1", obs("V1", true), "V2", obs("V2", false));
+        AnalysisDraft draft = new AnalysisDraft("一句话", "正文[V1]里不留画面编号[S0001]", List.of(
+                new ClaimDraft("准确率 38%", "", List.of(new EvidenceDraft("S0007", "S0007", "讲者提到")),
+                        List.of("v1", "V2", "V9"))), List.of());
+
+        var r = new CitationValidator(segments(), 100_000L, 8, observations).validate(draft);
+
+        var evidence = r.claims().get(0).evidence();
+        assertThat(evidence).hasSize(2);
+        assertThat(evidence.get(1).visualKey()).isEqualTo("V1");
+        assertThat(evidence.get(1).startMs()).isEqualTo(30_000);
+        assertThat(evidence.get(1).note()).isEqualTo("画面");
+        assertThat(r.rejected()).anyMatch(x -> x.startsWith("V2: frame observation failed"))
+                .anyMatch(x -> x.startsWith("V9: unknown frame observation"));
+        assertThat(r.summary()).isEqualTo("正文里不留画面编号[S0001]");
+    }
+
+    @Test
+    void baselineIgnoresTheVisualField() {
+        var r = run(100_000L, new ClaimDraft("观点", "", List.of(new EvidenceDraft("S0001", "S0001", "")), List.of("V1")));
+
+        assertThat(r.claims().get(0).evidence()).hasSize(1);
+        assertThat(r.citationsTotal()).isEqualTo(1);
+        assertThat(r.rejected()).isEmpty();
+    }
 }

@@ -44,4 +44,19 @@ video { width: 100%; background: #000; border-radius: 6px; }
 .seg.selected { box-shadow: inset 3px 0 0 #0969da; }
 .seg .time { flex: none; font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #0969da; padding-top: 3px; }
 .seg .id { flex: none; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #8c959f; padding-top: 4px; }
+/* M3 */
+#runPicker { width: 100%; margin-bottom: 8px; padding: 4px; font-size: 13px; }
+.run-buttons { display: inline-flex; gap: 6px; margin-left: auto; }
+#analysis .meta .run { margin-left: 0; }
+.run[data-mode="agent"] { background: #8250df; border-color: #8250df; }
+.cite.visual { background: #fbefff; color: #8250df; }
+.cite.visual.on { background: #8250df; color: #fff; }
+.observations { display: flex; flex-direction: column; gap: 8px; }
+.obs { border: 1px solid #d0d7de; border-radius: 6px; padding: 8px; }
+.obs.on { border-color: #8250df; box-shadow: 0 0 0 2px #fbefff; }
+.obs.failed { background: #fff8f8; }
+.frames { display: flex; gap: 4px; margin: 6px 0; }
+.frames img { width: 32%; border-radius: 4px; cursor: pointer; border: 1px solid #d0d7de; }
+.toollog { margin-top: 16px; font-size: 13px; }
+.toollog pre { white-space: pre-wrap; background: #f6f8fa; padding: 6px; border-radius: 4px; margin: 4px 0; font-size: 12px; }
 @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } .player { position: static; } }
