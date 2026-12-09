@@ -1,0 +1,65 @@
+package com.videoagent.media;
+
+import com.videoagent.AppProperties;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/** Thin wrapper around the ffprobe / ffmpeg command line tools. */
+@Component
+public class MediaTools {
+
+    private static final Logger log = LoggerFactory.getLogger(MediaTools.class);
+
+    private final AppProperties props;
+
+    public MediaTools(AppProperties props) {
+        this.props = props;
+    }
+
+    /** Returns the video duration in ms, or null if ffprobe is missing or cannot read the file. */
+    public Long probeDurationMs(Path video) {
+        try {
+            String out = run(List.of(props.ffprobePath(), "-v", "error",
+                    "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1",
+                    video.toString()), 60);
+            return Math.round(Double.parseDouble(out.strip()) * 1000);
+        } catch (Exception e) {
+            log.warn("ffprobe failed for {}: {}", video, e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Extracts the audio track as mono 16 kHz 32 kbps MP3. Speech stays clear and one hour
+     * is about 14 MB, which fits the 25 MB ASR upload limit for videos up to ~100 minutes.
+     */
+    public void extractAudio(Path video, Path mp3Out) throws IOException {
+        run(List.of(props.ffmpegPath(), "-y", "-v", "error", "-i", video.toString(),
+                "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", mp3Out.toString()), 30 * 60);
+    }
+
+    private String run(List<String> command, int timeoutSeconds) throws IOException {
+        Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
+        try {
+            byte[] output = p.getInputStream().readAllBytes();
+            if (!p.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new IOException("timed out: " + command.get(0));
+            }
+            String text = new String(output, StandardCharsets.UTF_8);
+            if (p.exitValue() != 0) {
+                throw new IOException(command.get(0) + " exited with " + p.exitValue() + ": " + text.strip());
+            }
+            return text;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted", e);
+        }
+    }
+}

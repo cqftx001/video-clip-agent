@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>视频详情</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><a href="/">← 视频列表</a><span id="title"></span><span id="status" class="status"></span></header>
+<main>
+  <div id="message" class="card" style="display:none"></div>
+  <div class="layout" id="layout" style="display:none">
+    <div class="player card">
+      <video id="video" controls preload="metadata"></video>
+      <div id="range" class="muted">点击右侧任意一句，播放器跳到这句的开头。</div>
+    </div>
+    <div class="card" id="transcript"></div>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+const videoId = new URLSearchParams(location.search).get('id');
+const videoEl = document.getElementById('video');
+const transcriptEl = document.getElementById('transcript');
+const rangeEl = document.getElementById('range');
+let segments = [];
+let activeIndex = -1;
+
+function showMessage(html, isError) {
+  const box = document.getElementById('message');
+  box.style.display = 'block';
+  box.innerHTML = isError ? `<span class="error">${html}</span>` : html;
+}
+
+async function poll() {
+  const v = await getJson('/api/videos/' + videoId);
+  document.title = v.title;
+  document.getElementById('title').textContent = v.title;
+  const statusEl = document.getElementById('status');
+  statusEl.textContent = v.status;
+  statusEl.className = 'status ' + v.status;
+
+  if (v.status === 'READY') {
+    document.getElementById('message').style.display = 'none';
+    await showTranscript();
+  } else if (v.status === 'FAILED') {
+    showMessage(`处理失败：${escapeHtml(v.errorMessage || '')} <button id="retry">重试</button>`, true);
+    document.getElementById('retry').onclick = async () => {
+      await getJson(`/api/videos/${videoId}/retry`, { method: 'POST' });
+      poll();
+    };
+  } else {
+    showMessage('正在处理（探测时长 → 读取字幕或语音转写）… 页面会自动刷新。');
+    setTimeout(poll, 2000);
+  }
+}
+
+async function showTranscript() {
+  segments = await getJson(`/api/videos/${videoId}/segments`);
+  videoEl.src = `/api/videos/${videoId}/stream`;
+  document.getElementById('layout').style.display = 'grid';
+  transcriptEl.innerHTML = segments.map((s, i) => `
+    <div class="seg" id="${s.id}" data-index="${i}">
+      <span class="time">${formatMs(s.startMs)}</span>
+      <span class="text">${escapeHtml(s.text)}</span>
+      <span class="id">${s.id}</span>
+    </div>`).join('');
+  transcriptEl.querySelectorAll('.seg').forEach(el =>
+    el.addEventListener('click', () => jumpTo(Number(el.dataset.index), true)));
+
+  // Restore the sentence from the URL hash (#S0012) after a refresh.
+  const fromHash = segments.findIndex(s => s.id === location.hash.slice(1));
+  if (fromHash >= 0) {
+    videoEl.addEventListener('loadedmetadata', () => jumpTo(fromHash, false), { once: true });
+    document.getElementById(segments[fromHash].id).scrollIntoView({ block: 'center' });
+  }
+}
+
+/** Seek to the start of a segment, show its range, remember it in the URL. */
+function jumpTo(index, play) {
+  const s = segments[index];
+  videoEl.currentTime = s.startMs / 1000;
+  if (play) videoEl.play().catch(() => {});
+  transcriptEl.querySelectorAll('.seg.selected').forEach(el => el.classList.remove('selected'));
+  document.getElementById(s.id).classList.add('selected');
+  rangeEl.textContent = `${s.id}：${formatMs(s.startMs)} – ${formatMs(s.endMs)}（区间终点仅作提示，可继续播放）`;
+  history.replaceState(null, '', '#' + s.id);
+}
+
+/** Highlight the sentence that is playing right now. */
+videoEl.addEventListener('timeupdate', () => {
+  const ms = videoEl.currentTime * 1000;
+  let idx = -1;
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i].startMs <= ms) idx = i; else break;
+  }
+  if (idx === activeIndex) return;
+  if (activeIndex >= 0) document.getElementById(segments[activeIndex].id)?.classList.remove('active');
+  activeIndex = idx;
+  if (idx >= 0) document.getElementById(segments[idx].id).classList.add('active');
+});
+
+if (!videoId) showMessage('缺少视频 ID', true); else poll().catch(err => showMessage(escapeHtml(err.message), true));
+</script>
+</body>
+</html>

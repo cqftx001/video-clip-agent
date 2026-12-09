@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>视频理解 Agent</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><a href="/">视频理解 Agent</a><span class="muted">M1 · 转写与回跳</span></header>
+<main>
+  <div class="card">
+    <h3 style="margin-top:0">上传视频</h3>
+    <form id="uploadForm">
+      <label>视频文件（mp4 / mov / webm）</label>
+      <input type="file" name="file" accept=".mp4,.m4v,.mov,.webm" required>
+      <label>字幕文件（可选，.srt）。有字幕就直接用，没有字幕才调用云端语音转写。</label>
+      <input type="file" name="subtitle" accept=".srt">
+      <div style="margin-top:12px">
+        <button type="submit" id="uploadBtn">上传并处理</button>
+        <span id="uploadMsg" class="muted"></span>
+      </div>
+    </form>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">我的视频</h3>
+    <table>
+      <thead><tr><th>ID</th><th>标题</th><th>时长</th><th>状态</th><th>转写来源</th><th></th></tr></thead>
+      <tbody id="videoRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+    </table>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+const rows = document.getElementById('videoRows');
+
+async function loadList() {
+  const videos = await getJson('/api/videos');
+  if (videos.length === 0) {
+    rows.innerHTML = '<tr><td colspan="6" class="muted">还没有视频</td></tr>';
+    return;
+  }
+  rows.innerHTML = videos.map(v => `
+    <tr>
+      <td>${v.id}</td>
+      <td><a href="video.html?id=${v.id}">${escapeHtml(v.title)}</a></td>
+      <td>${formatMs(v.durationMs)}</td>
+      <td><span class="status ${v.status}">${v.status}</span></td>
+      <td>${v.transcriptSource ? escapeHtml(v.transcriptSource) : ''}</td>
+      <td>${v.status === 'FAILED' ? `<span class="error" title="${escapeHtml(v.errorMessage || '')}">失败</span>` : ''}</td>
+    </tr>`).join('');
+  // Keep refreshing while something is still being processed.
+  if (videos.some(v => v.status === 'UPLOADED' || v.status === 'PROCESSING')) setTimeout(loadList, 2000);
+}
+
+document.getElementById('uploadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const data = new FormData(form);
+  if (!form.subtitle.files.length) data.delete('subtitle');
+  const btn = document.getElementById('uploadBtn'), msg = document.getElementById('uploadMsg');
+  btn.disabled = true; msg.textContent = '上传中…';
+  try {
+    const video = await getJson('/api/videos', { method: 'POST', body: data });
+    window.location.href = 'video.html?id=' + video.id;
+  } catch (err) {
+    msg.textContent = '上传失败：' + err.message;
+    btn.disabled = false;
+  }
+});
+
+loadList().catch(err => rows.innerHTML = `<tr><td colspan="6" class="error">${escapeHtml(err.message)}</td></tr>`);
+</script>
+</body>
+</html>
