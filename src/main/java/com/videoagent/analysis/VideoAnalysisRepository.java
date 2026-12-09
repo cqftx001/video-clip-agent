@@ -1,0 +1,14 @@
+package com.videoagent.analysis;
+
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface VideoAnalysisRepository extends JpaRepository<VideoAnalysis, Long> {
+
+    Optional<VideoAnalysis> findFirstByVideoIdOrderByIdDesc(Long videoId);
+
+    boolean existsByVideoIdAndStatus(Long videoId, AnalysisStatus status);
+
+    List<VideoAnalysis> findByStatus(AnalysisStatus status);
+}

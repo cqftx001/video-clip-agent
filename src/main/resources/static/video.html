@@ -12,9 +12,16 @@
   <div class="layout" id="layout" style="display:none">
     <div class="player card">
       <video id="video" controls preload="metadata"></video>
-      <div id="range" class="muted">点击右侧任意一句，播放器跳到这句的开头。</div>
+      <div id="range" class="muted">点击观点旁的时间段或逐字稿里的任意一句，播放器跳到对应位置。</div>
     </div>
-    <div class="card" id="transcript"></div>
+    <div class="card side">
+      <div class="tabs">
+        <button class="tab on" data-pane="analysis">分析</button>
+        <button class="tab" data-pane="transcript">逐字稿</button>
+      </div>
+      <div class="pane" id="analysis"></div>
+      <div class="pane" id="transcript" style="display:none"></div>
+    </div>
   </div>
 </main>
 <script src="common.js"></script>
@@ -23,6 +30,7 @@ const videoId = new URLSearchParams(location.search).get('id');
 const videoEl = document.getElementById('video');
 const transcriptEl = document.getElementById('transcript');
 const rangeEl = document.getElementById('range');
+const analysisEl = document.getElementById('analysis');
 let segments = [];
 let activeIndex = -1;
 
@@ -43,6 +51,7 @@ async function poll() {
   if (v.status === 'READY') {
     document.getElementById('message').style.display = 'none';
     await showTranscript();
+    await loadAnalysis();
   } else if (v.status === 'FAILED') {
     showMessage(`处理失败：${escapeHtml(v.errorMessage || '')} <button id="retry">重试</button>`, true);
     document.getElementById('retry').onclick = async () => {
@@ -69,22 +78,43 @@ async function showTranscript() {
     el.addEventListener('click', () => jumpTo(Number(el.dataset.index), true)));
 
   // Restore the sentence from the URL hash (#S0012) after a refresh.
-  const fromHash = segments.findIndex(s => s.id === location.hash.slice(1));
-  if (fromHash >= 0) {
-    videoEl.addEventListener('loadedmetadata', () => jumpTo(fromHash, false), { once: true });
+  const [hashFrom, hashTo] = location.hash.slice(1).split('-');
+  const fromHash = segments.findIndex(s => s.id === hashFrom);
+  const toHash = hashTo ? segments.findIndex(s => s.id === hashTo) : fromHash;
+  if (fromHash >= 0 && toHash >= fromHash) {
+    videoEl.addEventListener('loadedmetadata', () => jumpRange(fromHash, toHash, false, ''), { once: true });
     document.getElementById(segments[fromHash].id).scrollIntoView({ block: 'center' });
   }
 }
 
-/** Seek to the start of a segment, show its range, remember it in the URL. */
+/** Seek to one segment (click in the transcript). */
 function jumpTo(index, play) {
-  const s = segments[index];
-  videoEl.currentTime = s.startMs / 1000;
+  jumpRange(index, index, play, '');
+}
+
+/**
+ * Seek to the start of segments[from..to], mark the whole range in the transcript,
+ * show where the range ends, and remember it in the URL (#S0003-S0005).
+ * The end is only shown, not enforced: the user can keep watching.
+ */
+function jumpRange(from, to, play, label) {
+  const a = segments[from], b = segments[to];
+  videoEl.currentTime = a.startMs / 1000;
   if (play) videoEl.play().catch(() => {});
   transcriptEl.querySelectorAll('.seg.selected').forEach(el => el.classList.remove('selected'));
-  document.getElementById(s.id).classList.add('selected');
-  rangeEl.textContent = `${s.id}：${formatMs(s.startMs)} – ${formatMs(s.endMs)}（区间终点仅作提示，可继续播放）`;
-  history.replaceState(null, '', '#' + s.id);
+  for (let i = from; i <= to; i++) document.getElementById(segments[i].id).classList.add('selected');
+  const ids = from === to ? a.id : `${a.id}–${b.id}`;
+  rangeEl.textContent = `${label ? label + ' · ' : ''}${ids}：${formatMs(a.startMs)} – ${formatMs(b.endMs)}（区间终点仅作提示，可继续播放）`;
+  history.replaceState(null, '', '#' + a.id + (from === to ? '' : '-' + b.id));
+}
+
+/** Seek to a citation by segment IDs (from analysis). IDs were already checked on the server. */
+function jumpToCitation(fromId, toId, label) {
+  const from = segments.findIndex(s => s.id === fromId);
+  const to = segments.findIndex(s => s.id === toId);
+  if (from < 0 || to < 0) return;
+  jumpRange(from, to, true, label);
+  document.getElementById(fromId).scrollIntoView({ block: 'center' });
 }
 
 /** Highlight the sentence that is playing right now. */
@@ -99,6 +129,85 @@ videoEl.addEventListener('timeupdate', () => {
   activeIndex = idx;
   if (idx >= 0) document.getElementById(segments[idx].id).classList.add('active');
 });
+
+// ---------- Tabs ----------
+document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => showPane(tab.dataset.pane)));
+function showPane(name) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.pane === name));
+  document.querySelectorAll('.pane').forEach(p => p.style.display = p.id === name ? 'block' : 'none');
+}
+
+// ---------- M2: analysis ----------
+async function loadAnalysis() {
+  const res = await fetch(`/api/videos/${videoId}/analysis`);
+  if (res.status === 404) return renderAnalysis(null);
+  const body = await res.json();
+  if (!res.ok) return analysisEl.innerHTML = `<p class="error">${escapeHtml(body.message || 'HTTP ' + res.status)}</p>`;
+  renderAnalysis(body);
+  if (body.status === 'RUNNING') setTimeout(loadAnalysis, 2000);
+}
+
+async function startAnalysis() {
+  analysisEl.querySelector('.run')?.setAttribute('disabled', '');
+  try {
+    await getJson(`/api/videos/${videoId}/analysis`, { method: 'POST' });
+    loadAnalysis();
+  } catch (err) {
+    analysisEl.insertAdjacentHTML('afterbegin', `<p class="error">${escapeHtml(err.message)}</p>`);
+    analysisEl.querySelector('.run')?.removeAttribute('disabled');
+  }
+}
+
+/** A clickable time chip for one evidence range. */
+function chip(e) {
+  const label = e.from === e.to ? formatMs(e.startMs) : `${formatMs(e.startMs)}–${formatMs(e.endMs)}`;
+  return `<a class="cite" data-from="${e.from}" data-to="${e.to}" data-note="${escapeHtml(e.note || '')}"
+             title="${e.from === e.to ? e.from : e.from + '–' + e.to}">${label}${e.note ? ' ' + escapeHtml(e.note) : ''}</a>`;
+}
+
+/** Turns "[S0012]" in the (escaped) summary into a time chip. */
+function linkSummary(text) {
+  return escapeHtml(text).replace(/\[(S\d{4})\]/g, (m, id) => {
+    const s = segments.find(x => x.id === id);
+    return s ? chip({ from: id, to: id, startMs: s.startMs, endMs: s.endMs }) : '';
+  });
+}
+
+function renderAnalysis(a) {
+  const runButton = label => `<button class="run">${label}</button>`;
+  if (!a) {
+    analysisEl.innerHTML = `<p class="muted">还没有分析。模型只读逐字稿，给出总结、核心观点和证据片段；每条引用都由程序校验后才显示。</p>${runButton('生成分析')}`;
+  } else if (a.status === 'RUNNING') {
+    analysisEl.innerHTML = `<p class="muted">正在分析（${escapeHtml(a.model || '')}）… 页面会自动刷新。</p>`;
+  } else if (a.status === 'FAILED') {
+    analysisEl.innerHTML = `<p class="error">分析失败：${escapeHtml(a.errorMessage || '')}</p>${runButton('重新分析')}`;
+  } else {
+    const rejected = a.rejectedCitations ? ` title="${escapeHtml(a.rejectedCitations)}"` : '';
+    analysisEl.innerHTML = `
+      <p class="meta muted">${escapeHtml(a.model)} · 只读转写基线 ·
+        <span${rejected}>引用有效 ${a.citationsValid}/${a.citationsTotal}</span>
+        ${a.claimsDropped ? ` · 去掉无出处观点 ${a.claimsDropped} 条` : ''} ${runButton('重新分析')}</p>
+      <h3 class="one-liner">${escapeHtml(a.oneLiner)}</h3>
+      <h4>总结</h4>
+      <p class="summary">${linkSummary(a.summary)}</p>
+      <h4>核心观点</h4>
+      <ol class="claims">${a.claims.map(c => `
+        <li>
+          <div>${escapeHtml(c.text)}</div>
+          ${c.qualifier ? `<div class="qualifier">前提：${escapeHtml(c.qualifier)}</div>` : ''}
+          <div class="chips">${c.evidence.map(chip).join('')}</div>
+        </li>`).join('')}</ol>
+      ${a.audiences.length ? `<h4>适合谁看</h4>
+      <ul class="audiences">${a.audiences.map(u => `
+        <li><b>${escapeHtml(u.who)}</b>：${escapeHtml(u.reason)} <span class="chips">${u.evidence.map(chip).join('')}</span></li>`).join('')}</ul>` : ''}`;
+  }
+  analysisEl.querySelector('.run')?.addEventListener('click', startAnalysis);
+  analysisEl.querySelectorAll('.cite').forEach(el => el.addEventListener('click', () => {
+    analysisEl.querySelectorAll('.cite.on').forEach(x => x.classList.remove('on'));
+    el.classList.add('on');
+    jumpToCitation(el.dataset.from, el.dataset.to, el.dataset.note);
+  }));
+}
 
 if (!videoId) showMessage('缺少视频 ID', true); else poll().catch(err => showMessage(escapeHtml(err.message), true));
 </script>
