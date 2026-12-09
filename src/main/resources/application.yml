@@ -1,0 +1,35 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: video-clip-agent
+  servlet:
+    multipart:
+      max-file-size: 2GB
+      max-request-size: 2GB
+  datasource:
+    # File-based H2 so data survives restarts. Swap to MySQL later by changing these 3 lines.
+    url: jdbc:h2:file:./data/db/videoagent;AUTO_SERVER=TRUE
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  h2:
+    console:
+      enabled: true
+
+app:
+  storage-dir: ./data/videos
+  ffmpeg-path: ffmpeg
+  ffprobe-path: ffprobe
+  asr:
+    # Any OpenAI-compatible /audio/transcriptions endpoint that returns verbose_json segments.
+    base-url: ${ASR_BASE_URL:https://api.openai.com/v1}
+    api-key: ${ASR_API_KEY:}
+    model: ${ASR_MODEL:whisper-1}
+    language: zh
+    # Nudges Whisper towards simplified Chinese with punctuation.
+    prompt: "以下是普通话的句子，使用简体中文和标点。"

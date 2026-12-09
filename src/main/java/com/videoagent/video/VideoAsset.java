@@ -1,0 +1,81 @@
+package com.videoagent.video;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name = "video_asset")
+public class VideoAsset {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    /** Original file name shown in the UI. */
+    @Column(nullable = false)
+    private String title;
+
+    /** Where the video came from: "upload" for now, a URL in M3. */
+    @Column(nullable = false)
+    private String source;
+
+    /** Path of the stored video file on local disk. */
+    @Column(nullable = false)
+    private String filePath;
+
+    /** Path of an uploaded .srt file, null if the user did not give one. */
+    private String subtitlePath;
+
+    private String contentType;
+
+    /** Null until ffprobe has run (or if ffprobe is not installed). */
+    private Long durationMs;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private VideoStatus status;
+
+    /** "srt" or "asr:<model>", so we know how the transcript was produced. */
+    private String transcriptSource;
+
+    @Column(length = 1000)
+    private String errorMessage;
+
+    @Column(nullable = false)
+    private Instant createdAt;
+
+    private Instant updatedAt;
+
+    @PrePersist
+    void onCreate() {
+        createdAt = Instant.now();
+        updatedAt = createdAt;
+    }
+
+    @PreUpdate
+    void onUpdate() {
+        updatedAt = Instant.now();
+    }
+
+    public Long getId() { return id; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+    public String getSource() { return source; }
+    public void setSource(String source) { this.source = source; }
+    public String getFilePath() { return filePath; }
+    public void setFilePath(String filePath) { this.filePath = filePath; }
+    public String getSubtitlePath() { return subtitlePath; }
+    public void setSubtitlePath(String subtitlePath) { this.subtitlePath = subtitlePath; }
+    public String getContentType() { return contentType; }
+    public void setContentType(String contentType) { this.contentType = contentType; }
+    public Long getDurationMs() { return durationMs; }
+    public void setDurationMs(Long durationMs) { this.durationMs = durationMs; }
+    public VideoStatus getStatus() { return status; }
+    public void setStatus(VideoStatus status) { this.status = status; }
+    public String getTranscriptSource() { return transcriptSource; }
+    public void setTranscriptSource(String transcriptSource) { this.transcriptSource = transcriptSource; }
+    public String getErrorMessage() { return errorMessage; }
+    public void setErrorMessage(String errorMessage) { this.errorMessage = errorMessage; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
+}
