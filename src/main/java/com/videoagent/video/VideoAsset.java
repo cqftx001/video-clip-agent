@@ -15,9 +15,13 @@ public class VideoAsset {
     @Column(nullable = false)
     private String title;
 
-    /** Where the video came from: "upload" for now, a URL in M3. */
-    @Column(nullable = false)
+    /** Where the video came from: "upload", or the https URL it was imported from (M3). */
+    @Column(nullable = false, length = 2000)
     private String source;
+
+    /** M3: an .srt link given together with a video link; downloaded with the video. */
+    @Column(length = 2000)
+    private String subtitleUrl;
 
     /** Path of the stored video file on local disk. */
     @Column(nullable = false)
@@ -62,6 +66,9 @@ public class VideoAsset {
     public void setTitle(String title) { this.title = title; }
     public String getSource() { return source; }
     public void setSource(String source) { this.source = source; }
+    public String getSubtitleUrl() { return subtitleUrl; }
+    public void setSubtitleUrl(String subtitleUrl) { this.subtitleUrl = subtitleUrl; }
+    public boolean isFromLink() { return source != null && source.startsWith("http"); }
     public String getFilePath() { return filePath; }
     public void setFilePath(String filePath) { this.filePath = filePath; }
     public String getSubtitlePath() { return subtitlePath; }

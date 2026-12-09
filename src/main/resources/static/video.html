@@ -59,7 +59,7 @@ async function poll() {
       poll();
     };
   } else {
-    showMessage('正在处理（探测时长 → 读取字幕或语音转写）… 页面会自动刷新。');
+    showMessage('正在处理（下载链接 → 探测时长 → 读取字幕或语音转写）… 页面会自动刷新。');
     setTimeout(poll, 2000);
   }
 }
@@ -137,32 +137,40 @@ function showPane(name) {
   document.querySelectorAll('.pane').forEach(p => p.style.display = p.id === name ? 'block' : 'none');
 }
 
-// ---------- M2: analysis ----------
+// ---------- M2 / M3: analysis ----------
+const MODE_LABEL = { 'transcript-only': '只读转写基线', 'agent': 'Agent（查上下文 + 看画面）' };
+let selectedRun = null;   // null = newest run
+
 async function loadAnalysis() {
-  const res = await fetch(`/api/videos/${videoId}/analysis`);
-  if (res.status === 404) return renderAnalysis(null);
+  const url = selectedRun ? `/api/videos/${videoId}/analyses/${selectedRun}` : `/api/videos/${videoId}/analysis`;
+  const res = await fetch(url);
+  const runs = await fetch(`/api/videos/${videoId}/analyses`).then(r => r.ok ? r.json() : []);
+  if (res.status === 404) return renderAnalysis(null, runs);
   const body = await res.json();
   if (!res.ok) return analysisEl.innerHTML = `<p class="error">${escapeHtml(body.message || 'HTTP ' + res.status)}</p>`;
-  renderAnalysis(body);
+  renderAnalysis(body, runs);
   if (body.status === 'RUNNING') setTimeout(loadAnalysis, 2000);
 }
 
-async function startAnalysis() {
-  analysisEl.querySelector('.run')?.setAttribute('disabled', '');
+async function startAnalysis(mode) {
+  analysisEl.querySelectorAll('.run').forEach(b => b.setAttribute('disabled', ''));
   try {
-    await getJson(`/api/videos/${videoId}/analysis`, { method: 'POST' });
+    await getJson(`/api/videos/${videoId}/analysis?mode=${mode}`, { method: 'POST' });
+    selectedRun = null;
     loadAnalysis();
   } catch (err) {
     analysisEl.insertAdjacentHTML('afterbegin', `<p class="error">${escapeHtml(err.message)}</p>`);
-    analysisEl.querySelector('.run')?.removeAttribute('disabled');
+    analysisEl.querySelectorAll('.run').forEach(b => b.removeAttribute('disabled'));
   }
 }
 
-/** A clickable time chip for one evidence range. */
+/** A clickable time chip for one evidence range. Frame evidence (visualKey) also points at its observation. */
 function chip(e) {
   const label = e.from === e.to ? formatMs(e.startMs) : `${formatMs(e.startMs)}–${formatMs(e.endMs)}`;
-  return `<a class="cite" data-from="${e.from}" data-to="${e.to}" data-note="${escapeHtml(e.note || '')}"
-             title="${e.from === e.to ? e.from : e.from + '–' + e.to}">${label}${e.note ? ' ' + escapeHtml(e.note) : ''}</a>`;
+  const note = e.visualKey ? `画面 ${e.visualKey}` : (e.note || '');
+  return `<a class="cite${e.visualKey ? ' visual' : ''}" data-from="${e.from}" data-to="${e.to}" data-note="${escapeHtml(note)}"
+             ${e.visualKey ? `data-visual="${e.visualKey}"` : ''}
+             title="${e.from === e.to ? e.from : e.from + '–' + e.to}">${label}${note ? ' ' + escapeHtml(note) : ''}</a>`;
 }
 
 /** Turns "[S0012]" in the (escaped) summary into a time chip. */
@@ -173,20 +181,50 @@ function linkSummary(text) {
   });
 }
 
-function renderAnalysis(a) {
-  const runButton = label => `<button class="run">${label}</button>`;
+function runLabel(r) {
+  const tools = r.mode === 'agent' ? ` · 工具 ${r.toolCallCount} 次 · 抽帧 ${r.frameCount} 张` : '';
+  return `#${r.id} ${MODE_LABEL[r.mode] || r.mode} · ${r.status === 'DONE' ? `引用 ${r.citationsValid}/${r.citationsTotal}` : r.status}${tools} · ${(r.llmMillis / 1000).toFixed(1)}s`;
+}
+
+function renderObservations(a) {
+  if (!a.observations || !a.observations.length) return '';
+  return `<h4>画面观察（Agent 按需抽帧，视觉模型回答）</h4>
+    <div class="observations">${a.observations.map(o => `
+      <div class="obs${o.ok ? '' : ' failed'}" id="obs-${o.key}">
+        <div><b>${o.key}</b> ${chip({ from: o.from, to: o.to, startMs: o.startMs, endMs: o.endMs })}
+          <span class="muted">问：${escapeHtml(o.question)}</span></div>
+        <div class="frames">${o.frameUrls.map((u, i) => `
+          <img src="${u}" data-ms="${o.frameTimesMs[i]}" title="${formatMs(o.frameTimesMs[i])}（点击跳到这一帧）">`).join('')}</div>
+        <div class="${o.ok ? '' : 'error'}">${escapeHtml(o.answer)}</div>
+      </div>`).join('')}</div>`;
+}
+
+function renderToolLog(a) {
+  if (!a.toolCalls || !a.toolCalls.length) return '';
+  return `<details class="toollog"><summary>工具调用记录（${a.toolCalls.length} 次）</summary><ol>${a.toolCalls.map(c => `
+    <li><code>${escapeHtml(c.tool)}(${escapeHtml(c.args)})</code> <span class="muted">${c.millis} ms</span>
+      <pre>${escapeHtml(c.result)}</pre></li>`).join('')}</ol></details>`;
+}
+
+function renderAnalysis(a, runs) {
+  const buttons = `<span class="run-buttons">
+      <button class="run" data-mode="transcript-only">基线分析</button>
+      <button class="run" data-mode="agent" title="可以查上下文、按需抽帧看画面">Agent 分析</button></span>`;
+  const picker = runs && runs.length > 1 ? `<select id="runPicker">${runs.map(r =>
+      `<option value="${r.id}" ${a && r.id === a.id ? 'selected' : ''}>${escapeHtml(runLabel(r))}</option>`).join('')}</select>` : '';
   if (!a) {
-    analysisEl.innerHTML = `<p class="muted">还没有分析。模型只读逐字稿，给出总结、核心观点和证据片段；每条引用都由程序校验后才显示。</p>${runButton('生成分析')}`;
+    analysisEl.innerHTML = `<p class="muted">还没有分析。基线只读逐字稿；Agent 还可以查上下文、在需要时截取画面给视觉模型看。每条引用都由程序校验后才显示。</p>${buttons}`;
   } else if (a.status === 'RUNNING') {
-    analysisEl.innerHTML = `<p class="muted">正在分析（${escapeHtml(a.model || '')}）… 页面会自动刷新。</p>`;
+    analysisEl.innerHTML = `${picker}<p class="muted">正在分析（${escapeHtml(MODE_LABEL[a.mode] || a.mode)} · ${escapeHtml(a.model || '')}）… 页面会自动刷新。</p>`;
   } else if (a.status === 'FAILED') {
-    analysisEl.innerHTML = `<p class="error">分析失败：${escapeHtml(a.errorMessage || '')}</p>${runButton('重新分析')}`;
+    analysisEl.innerHTML = `${picker}<p class="error">分析失败：${escapeHtml(a.errorMessage || '')}</p>${buttons}${renderToolLog(a)}`;
   } else {
     const rejected = a.rejectedCitations ? ` title="${escapeHtml(a.rejectedCitations)}"` : '';
-    analysisEl.innerHTML = `
-      <p class="meta muted">${escapeHtml(a.model)} · 只读转写基线 ·
-        <span${rejected}>引用有效 ${a.citationsValid}/${a.citationsTotal}</span>
-        ${a.claimsDropped ? ` · 去掉无出处观点 ${a.claimsDropped} 条` : ''} ${runButton('重新分析')}</p>
+    const agentStats = a.mode === 'agent' ? ` · 工具 ${a.toolCallCount} 次 · 抽帧 ${a.frameCount} 张` : '';
+    analysisEl.innerHTML = `${picker}
+      <p class="meta muted">${escapeHtml(a.model)} · ${escapeHtml(MODE_LABEL[a.mode] || a.mode)} ·
+        <span${rejected}>引用有效 ${a.citationsValid}/${a.citationsTotal}</span>${agentStats}
+        ${a.claimsDropped ? ` · 去掉无出处观点 ${a.claimsDropped} 条` : ''} ${buttons}</p>
       <h3 class="one-liner">${escapeHtml(a.oneLiner)}</h3>
       <h4>总结</h4>
       <p class="summary">${linkSummary(a.summary)}</p>
@@ -199,13 +237,24 @@ function renderAnalysis(a) {
         </li>`).join('')}</ol>
       ${a.audiences.length ? `<h4>适合谁看</h4>
       <ul class="audiences">${a.audiences.map(u => `
-        <li><b>${escapeHtml(u.who)}</b>：${escapeHtml(u.reason)} <span class="chips">${u.evidence.map(chip).join('')}</span></li>`).join('')}</ul>` : ''}`;
+        <li><b>${escapeHtml(u.who)}</b>：${escapeHtml(u.reason)} <span class="chips">${u.evidence.map(chip).join('')}</span></li>`).join('')}</ul>` : ''}
+      ${renderObservations(a)}
+      ${renderToolLog(a)}`;
   }
-  analysisEl.querySelector('.run')?.addEventListener('click', startAnalysis);
+  analysisEl.querySelectorAll('.run').forEach(b => b.addEventListener('click', () => startAnalysis(b.dataset.mode)));
+  document.getElementById('runPicker')?.addEventListener('change', e => { selectedRun = e.target.value; loadAnalysis(); });
   analysisEl.querySelectorAll('.cite').forEach(el => el.addEventListener('click', () => {
-    analysisEl.querySelectorAll('.cite.on').forEach(x => x.classList.remove('on'));
+    analysisEl.querySelectorAll('.cite.on, .obs.on').forEach(x => x.classList.remove('on'));
     el.classList.add('on');
     jumpToCitation(el.dataset.from, el.dataset.to, el.dataset.note);
+    if (el.dataset.visual) {
+      const card = document.getElementById('obs-' + el.dataset.visual);
+      card?.classList.add('on');
+      card?.scrollIntoView({ block: 'nearest' });
+    }
+  }));
+  analysisEl.querySelectorAll('.frames img').forEach(img => img.addEventListener('click', () => {
+    videoEl.currentTime = Number(img.dataset.ms) / 1000;
   }));
 }
 

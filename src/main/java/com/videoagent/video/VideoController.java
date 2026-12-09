@@ -37,6 +37,16 @@ public class VideoController {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(VideoDto.from(video));
     }
 
+    /** M3: import by link. Body: {"url": "https://.../talk.mp4", "subtitleUrl": "https://.../talk.srt" (optional)} */
+    @PostMapping(path = "/import", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<VideoDto> importLink(@RequestBody ImportRequest request) throws IOException {
+        VideoAsset video = videoService.importLink(request.url(), request.subtitleUrl());
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(VideoDto.from(video));
+    }
+
+    public record ImportRequest(String url, String subtitleUrl) {
+    }
+
     @GetMapping
     public List<VideoDto> list() {
         return videoService.list().stream().map(VideoDto::from).toList();

@@ -48,6 +48,8 @@ class AnalysisFlowIntegrationTest {
     ObjectMapper mapper;
     @MockBean
     TranscriptAnalyzer analyzer;
+    @MockBean
+    VisionClient vision;
 
     @Test
     void analysisValidatesCitationsAndResolvesTimes() throws Exception {
@@ -88,6 +90,61 @@ class AnalysisFlowIntegrationTest {
         assertThat(a.get("citationsTotal").asInt()).isEqualTo(6);
         assertThat(a.get("citationsValid").asInt()).isEqualTo(3);
         assertThat(a.get("claimsDropped").asInt()).isEqualTo(1);
+    }
+
+    /**
+     * M3 agent mode. The fake "model" calls the real tools (real ffmpeg on tiny.mp4), then cites the frame
+     * observation it got (V1) and one it never made (V5). Only the vision answer is faked.
+     */
+    @Test
+    void agentRunKeepsFrameEvidenceAndToolLog() throws Exception {
+        when(analyzer.isConfigured()).thenReturn(true);
+        when(analyzer.name()).thenReturn("fake");
+        when(vision.describe(anyList(), any())).thenReturn("画面是彩色测试图，右下角数字为 1");
+        when(analyzer.analyzeWithTools(any(), anyList(), any())).thenAnswer(inv -> {
+            VideoTools tools = inv.getArgument(2);
+            tools.getContext("S0002", 1);
+            tools.lookAtFrames("S0001", "S0002", "画面上有什么");
+            return new AnalysisDraft("核心主张", "总结[S0001]", List.of(
+                    new ClaimDraft("画面上的数字是 1", "", List.of(new EvidenceDraft("S0001", "S0001", "讲者提到")),
+                            List.of("V1", "V5"))), List.of());
+        });
+        long videoId = uploadAndWaitReady();
+
+        mvc.perform(post("/api/videos/" + videoId + "/analysis?mode=agent"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.mode").value("agent"));
+        await().atMost(Duration.ofSeconds(20)).until(() -> !latest(videoId).get("status").asText().equals("RUNNING"));
+
+        JsonNode a = latest(videoId);
+        assertThat(a.get("status").asText()).isEqualTo("DONE");
+        JsonNode evidence = a.get("claims").get(0).get("evidence");
+        assertThat(evidence).hasSize(2);
+        assertThat(evidence.get(1).get("visualKey").asText()).isEqualTo("V1");
+        assertThat(evidence.get(1).get("endMs").asLong()).isEqualTo(4000);
+        assertThat(a.get("rejectedCitations").asText()).contains("V5: unknown frame observation");
+        assertThat(a.get("toolCallCount").asInt()).isEqualTo(2);
+        assertThat(a.get("frameCount").asInt()).isEqualTo(3);
+        assertThat(a.get("toolCalls").get(1).get("tool").asText()).isEqualTo("lookAtFrames");
+
+        JsonNode obs = a.get("observations").get(0);
+        assertThat(obs.get("answer").asText()).isEqualTo("画面是彩色测试图，右下角数字为 1");
+        String frameUrl = obs.get("frameUrls").get(0).asText();
+        mvc.perform(get(frameUrl)).andExpect(status().isOk())
+                .andExpect(result -> assertThat(result.getResponse().getContentType()).isEqualTo("image/jpeg"));
+        mvc.perform(get(frameUrl.replaceAll("/1$", "/9"))).andExpect(status().isNotFound());
+
+        // The run list shows both modes side by side once a baseline exists too.
+        JsonNode runs = mapper.readTree(mvc.perform(get("/api/videos/" + videoId + "/analyses"))
+                .andReturn().getResponse().getContentAsString());
+        assertThat(runs.get(0).get("mode").asText()).isEqualTo("agent");
+    }
+
+    @Test
+    void unknownModeIsRejected() throws Exception {
+        when(analyzer.isConfigured()).thenReturn(true);
+        long videoId = uploadAndWaitReady();
+        mvc.perform(post("/api/videos/" + videoId + "/analysis?mode=magic")).andExpect(status().isBadRequest());
     }
 
     @Test

@@ -44,6 +44,16 @@ public class MediaTools {
                 "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", mp3Out.toString()), 30 * 60);
     }
 
+    /**
+     * M3: grabs one frame at timeMs as a JPEG, scaled to 768 px wide (enough for slides / UI text,
+     * and keeps the image the vision model has to read small). "-ss" before "-i" seeks fast.
+     */
+    public void extractFrame(Path video, long timeMs, Path jpgOut) throws IOException {
+        run(List.of(props.ffmpegPath(), "-y", "-v", "error", "-ss", String.format("%.3f", timeMs / 1000.0),
+                "-i", video.toString(), "-frames:v", "1", "-vf", "scale=768:-2", "-q:v", "4",
+                jpgOut.toString()), 60);
+    }
+
     private String run(List<String> command, int timeoutSeconds) throws IOException {
         Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
         try {
