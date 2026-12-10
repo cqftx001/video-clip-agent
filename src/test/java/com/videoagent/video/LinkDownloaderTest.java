@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class LinkDownloaderTest {
 
     private final LinkDownloader strict = new LinkDownloader(new AppProperties("x", "ffmpeg", "ffprobe", null, null,
-            new AppProperties.Link(false, 1000), null));
+            new AppProperties.Link(false, 1000), null, null));
 
     @Test
     void onlyHttpsIsAllowed() {

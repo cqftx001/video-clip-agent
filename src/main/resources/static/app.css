@@ -63,3 +63,10 @@ video { width: 100%; background: #000; border-radius: 6px; }
 .toollog { margin-top: 16px; font-size: 13px; }
 .toollog pre { white-space: pre-wrap; background: #f6f8fa; padding: 6px; border-radius: 4px; margin: 4px 0; font-size: 12px; }
 @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } .player { position: static; } }
+
+/* M4 clip tab */
+.clip-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.clip-form #clipTarget { width: 64px; }
+.clip-form #clipGoal { flex: 1; min-width: 180px; }
+.clip-video { width: 100%; max-height: 320px; background: #000; border-radius: 6px; margin-top: 8px; }
+.pieces li { margin-bottom: 6px; }

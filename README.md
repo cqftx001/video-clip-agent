@@ -12,7 +12,7 @@ M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析；M3 加了链接�
 | M1 转写与回跳 | 上传、后台处理、字幕导入或云端转写、播放器、可点击逐字稿、持久化 | ✅ 完成（见下方验证状态） |
 | M2 可独立阅读的总结 | 观点 + 证据 ID、完整总结、受众分析、只读转写基线、程序校验引用 | ✅ 代码完成（真实模型尚未跑，见 M2 验证状态） |
 | M3 链接与视觉补证 | 链接导入、上下文查询、按需抽帧看图、引用校验 | ✅ 代码完成（真实视觉模型尚未跑，见 M3 验证状态） |
-| M4 原声精剪与局部改稿 | EditPlan → FFmpeg 裁剪 + 字幕重排、版本对比 | 待开始 |
+| M4 原声精剪 | 给目标时长 → 模型挑整句 → 程序校验时长（最多改一次）→ 切点对齐停顿 → FFmpeg 拼接 + 新字幕 | ✅ 最小版本完成（局部改稿、版本对比未做） |
 
 ## 本地运行
 
@@ -163,6 +163,20 @@ Spring AI 负责工具循环：模型要调工具 → 执行 Java 方法 → 结
 | `GET /api/videos/{id}/analyses/{aid}` | 某一次分析的完整结果，含画面观察和工具日志 |
 | `GET /api/videos/{id}/analyses/{aid}/frames/V1/2` | V1 的第 2 张截图 |
 
+| `POST /api/videos/{id}/clips` | M4 精剪，body `{"targetSeconds":60,"goal":"只留结论"}`，返回 202 |
+| `GET /api/videos/{id}/clips` / `/clips/{cid}` | 精剪列表 / 某一版：片段、原片与成片时间、是否改过、耗时 |
+| `GET /api/videos/{id}/clips/{cid}/video`、`/subtitles.vtt`、`/subtitles.srt` | 成片、网页字幕、下载字幕 |
+
+## 处理流程（M4：原声精剪）
+
+1. **选片（模型）**：给模型逐字稿（每行带句段 ID、开始时间、**这一句的时长**）、最近一次分析的核心观点和证据 ID、非核心片段、目标秒数和用户要求。模型只返回 `[{from, to, reason}]`，即保留哪些整句区间。
+2. **校验（代码，`ClipPlanValidator`）**：ID 必须存在；倒写的区间对调；按视频顺序排好，重叠/相邻的合并；**总时长由程序算**。超过目标 10% 以上就把问题写成一句话发回给模型，**只改一次**；改完还有问题就照做并在页面显示警告。
+3. **对齐停顿（`CutSnapper`）**：转写的句子时间是估计值，直接在那里切容易切掉半个字。用 `ffmpeg silencedetect` 找出静音区间，每个切点如果 0.5 秒内有停顿，就挪进停顿里。
+4. **渲染（`MediaTools.renderClip`）**：一条 ffmpeg 命令，`trim/atrim` 截出每段、`setpts` 把每段时钟归零、`concat` 首尾相接，重新编码 H.264 + AAC。
+5. **新字幕（`ClipTimeline`）**：成片里第 k 段的时间 = 前 k-1 段时长之和 + 段内偏移。把保留的句子换算到新时间轴，写 `.srt`（下载）和 `.vtt`（网页 `<track>` 直接显示）。
+
+文件在 `data/videos/clips/{精剪ID}.mp4/.srt/.vtt`，表 `clip_job` 存目标、要求、片段（JSON：句段 ID、原句时间、对齐后切点、成片起点、理由）、修改次数、警告、选片和渲染耗时。
+
 ### 数据表
 
 - `video_asset`：素材 ID、来源、文件路径、时长、状态、转写来源、错误信息
@@ -209,6 +223,14 @@ Spring AI 负责工具循环：模型要调工具 → 执行 Java 方法 → 结
   *A frame citation is valid only if that observation was really made in this run and succeeded.*
 - **（M3）看图模型和对话模型共用一个 ChatClient，只按次覆盖模型名。** 百炼、OpenAI 都是“同一个地址 + 换 model”，不用再配一套密钥。
 - **（M3）每次分析都存工具日志。** 失败的那次最需要复盘，所以失败时也保存日志。
+- **（M4）模型只选句子，时长和切点都由代码定。** 模型加时长经常算错，所以总时长程序算；超了就把“超了多少”告诉它让它删，最多一次，避免无限循环和费用失控。
+  *The model picks sentences; code computes the total, sends back one concrete complaint if it is too long, and never loops.*
+- **（M4）切点挪进停顿，而不是相信句子时间。** 转写时间有 ±1 秒误差；silencedetect 一次扫完整段音频，切点 0.5 秒内有停顿就挪过去。
+  *ASR times are estimates, so each cut moves into the nearest pause found by silencedetect.*
+- **（M4）重新编码而不是 `-c copy`。** 直接复制流只能在关键帧切，可能差好几秒；重新编码慢一些但切得准，一条 filter_complex 命令就能完成截取 + 拼接。
+  *Stream copy can only cut on keyframes; re-encoding is slower but exact, and one filter_complex does trim + concat.*
+- **（M4）字幕不重新转写，直接换算时间。** 成片里的每一句都来自原逐字稿，只需要把时间平移到新时间轴，又快又不会出新错字。
+  *The clip's subtitles are the original sentences shifted to the new timeline, so no second ASR pass.*
 
 ## 验证状态（M1）
 

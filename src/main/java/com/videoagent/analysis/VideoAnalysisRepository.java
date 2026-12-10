@@ -10,6 +10,9 @@ public interface VideoAnalysisRepository extends JpaRepository<VideoAnalysis, Lo
 
     boolean existsByVideoIdAndStatus(Long videoId, AnalysisStatus status);
 
+    /** M4 clipping uses the newest finished analysis (its claims and off-topic parts). */
+    Optional<VideoAnalysis> findFirstByVideoIdAndStatusOrderByIdDesc(Long videoId, AnalysisStatus status);
+
     List<VideoAnalysis> findByStatus(AnalysisStatus status);
 
     List<VideoAnalysis> findByVideoIdOrderByIdDesc(Long videoId);

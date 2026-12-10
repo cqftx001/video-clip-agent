@@ -73,3 +73,11 @@ app:
     max-frame-calls: 4
     frames-per-call: 3
     max-context-calls: 10
+  clip:
+    # M4: a plan may be up to 10% longer than the target before the model is asked to cut more (once).
+    allowed-over-percent: 10
+    # Cut points move to the nearest pause within this window, so no word is cut in half.
+    snap-window-ms: 500
+    # ffmpeg silencedetect: quieter than this for at least this long counts as a pause.
+    silence-noise: -30dB
+    silence-min-seconds: 0.2

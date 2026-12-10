@@ -1,0 +1,51 @@
+package com.videoagent.clip;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.videoagent.analysis.AnalysisDto.OffTopicDto;
+import com.videoagent.analysis.Claim;
+import com.videoagent.analysis.EvidenceRange;
+import com.videoagent.clip.ClipDto.PieceDto;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class ClipProcessorTest {
+
+    @Test
+    void snapPiecesMovesCutsIntoPausesAndCountsClipTime() {
+        List<ClipPlanValidator.Piece> pieces = List.of(
+                new ClipPlanValidator.Piece("S0002", "S0003", 3000, 9000, "a"),
+                new ClipPlanValidator.Piece("S0005", "S0005", 12_000, 15_000, "b"));
+        List<long[]> silences = List.of(new long[] {2600, 2800}, new long[] {9100, 9300});
+        List<PieceDto> out = ClipProcessor.snapPieces(pieces, silences, 500, 14_000);
+        assertThat(out).hasSize(2);
+        assertThat(out.get(0).cutStartMs()).isEqualTo(2800);  // moved back into the pause
+        assertThat(out.get(0).cutEndMs()).isEqualTo(9100);    // moved forward into the pause
+        assertThat(out.get(1).cutEndMs()).isEqualTo(14_000);  // clamped to the video length
+        assertThat(out.get(1).clipStartMs()).isEqualTo(6300); // after the first piece (9100 - 2800)
+    }
+
+    @Test
+    void snapPiecesNeverOverlapsAndDropsBlips() {
+        List<ClipPlanValidator.Piece> pieces = List.of(
+                new ClipPlanValidator.Piece("S0001", "S0001", 0, 3000, ""),
+                new ClipPlanValidator.Piece("S0002", "S0002", 3100, 3300, ""));
+        // The second piece snaps to 3100–3200 (its end moves into the pause): 100 ms is a blip, dropped.
+        List<PieceDto> out = ClipProcessor.snapPieces(pieces, List.of(new long[] {2900, 3200}), 500, 60_000);
+        assertThat(out).hasSize(1);
+        assertThat(out.get(0).cutEndMs()).isEqualTo(3000);
+    }
+
+    @Test
+    void promptHasDurationsClaimsAndOffTopic() {
+        Claim claim = new Claim(1L, 1L, 1, "缓存要先删再写", "只在单机时", List.of(
+                new EvidenceRange("S0007", "S0008", 18_000, 24_000, ""),
+                new EvidenceRange("S0007", "S0007", 18_000, 21_000, "", "V1")));
+        String p = ClipProcessor.buildPrompt("讲缓存", ClipPlanValidatorTest.segments(), List.of(claim),
+                List.of(new OffTopicDto("S0001", "S0001", 0, 3000, "片头", "打招呼")), 60_000, "只留结论");
+        assertThat(p).contains("不超过 60 秒").contains("用户要求：只留结论")
+                .contains("1. 缓存要先删再写（限定：只在单机时） [S0007-S0008]")
+                .contains("S0001 片头 打招呼")
+                .contains("S0002 [00:03 3.0s] 句子2");
+    }
+}
