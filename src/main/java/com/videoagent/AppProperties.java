@@ -25,10 +25,7 @@ public record AppProperties(String storageDir, String ffmpegPath, String ffprobe
     public record Agent(String visionModel, int maxFrameCalls, int framesPerCall, int maxContextCalls) {
     }
 
-    /**
-     * M4 clipping. allowedOverPercent: how far over the target the plan may be before we ask the model
-     * to cut more (one revision). snapWindowMs: how far a cut may move to land in a pause.
-     */
-    public record Clip(int allowedOverPercent, long snapWindowMs, String silenceNoise, double silenceMinSeconds) {
+    /** M4 clipping. A cut may move this far outside / inside its piece to land in a pause. */
+    public record Clip(long snapOutwardMs, long snapInwardMs, String silenceNoise, double silenceMinSeconds) {
     }
 }
