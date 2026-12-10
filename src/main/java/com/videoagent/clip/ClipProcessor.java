@@ -104,7 +104,7 @@ public class ClipProcessor {
 
             // 3: snap cuts into pauses.
             long t1 = System.currentTimeMillis();
-            List<long[]> silences = mediaTools.detectSilences(source, settings.silenceNoise(), settings.silenceMinSeconds());
+            List<long[]> silences = findPauses(source);
             long duration = video.getDurationMs() == null ? Long.MAX_VALUE : video.getDurationMs();
             List<PieceDto> pieces = snapPieces(plan.pieces(), silences, settings.snapOutwardMs(), settings.snapInwardMs(), duration);
             if (pieces.isEmpty()) throw new IllegalStateException("All pieces were too short after snapping.");
@@ -132,6 +132,20 @@ public class ClipProcessor {
             job.markFailed(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             jobRepository.save(job);
         }
+    }
+
+    /** VAD pauses when the tool is configured (ignores background music), otherwise ffmpeg silencedetect. */
+    private List<long[]> findPauses(Path source) throws java.io.IOException {
+        String cmd = settings.vadCommand();
+        String model = settings.vadModel();
+        if (cmd != null && !cmd.isBlank() && model != null && Files.exists(Path.of(model))) {
+            try {
+                return mediaTools.detectPausesByVad(source, cmd, model, settings.silenceMinSeconds());
+            } catch (Exception e) {
+                log.warn("VAD failed ({}), falling back to silencedetect", e.getMessage());
+            }
+        }
+        return mediaTools.detectSilences(source, settings.silenceNoise(), settings.silenceMinSeconds());
     }
 
     /**

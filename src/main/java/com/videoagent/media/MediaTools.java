@@ -4,8 +4,11 @@ import com.videoagent.AppProperties;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +73,49 @@ public class MediaTools {
         String out = run(List.of(props.ffmpegPath(), "-hide_banner", "-nostats", "-i", video.toString(), "-vn",
                 "-af", "silencedetect=noise=" + noise + ":d=" + minSeconds, "-f", "null", "-"), 30 * 60);
         return parseSilences(out, probeDurationMs(video));
+    }
+
+    /**
+     * M4: pauses = gaps between speech, found by a voice-activity detector (silero VAD, run through whisper.cpp's
+     * `whisper-vad-speech-segments` tool). Unlike silencedetect this ignores background music: on a stand-up clip
+     * with music under it, silencedetect found 2 pauses in 147 s and the VAD found 15.
+     */
+    public List<long[]> detectPausesByVad(Path video, String vadCommand, String vadModel, double minSeconds)
+            throws IOException {
+        Path wav = Files.createTempFile("vad-", ".wav");
+        try {
+            run(List.of(props.ffmpegPath(), "-y", "-v", "error", "-i", video.toString(), "-vn", "-ac", "1",
+                    "-ar", "16000", "-c:a", "pcm_s16le", wav.toString()), 30 * 60);
+            String out = run(List.of(vadCommand, "-vm", vadModel, "-f", wav.toString(), "-np"), 30 * 60);
+            return pausesBetween(parseSpeechSegments(out), probeDurationMs(video), Math.round(minSeconds * 1000));
+        } finally {
+            Files.deleteIfExists(wav);
+        }
+    }
+
+    /** "Speech segment 3: start = 1258.00, end = 2857.00" — the tool prints times in 10 ms units. */
+    static List<long[]> parseSpeechSegments(String output) {
+        List<long[]> speech = new ArrayList<>();
+        Matcher m = SPEECH.matcher(output);
+        while (m.find()) {
+            speech.add(new long[] {Math.round(Double.parseDouble(m.group(1)) * 10),
+                    Math.round(Double.parseDouble(m.group(2)) * 10)});
+        }
+        return speech;
+    }
+
+    private static final Pattern SPEECH = Pattern.compile("start\\s*=\\s*([\\d.]+)\\s*,\\s*end\\s*=\\s*([\\d.]+)");
+
+    /** The gaps between speech segments (and before the first / after the last) that are at least minMs long. */
+    static List<long[]> pausesBetween(List<long[]> speech, Long durationMs, long minMs) {
+        List<long[]> pauses = new ArrayList<>();
+        long previousEnd = 0;
+        for (long[] s : speech) {
+            if (s[0] - previousEnd >= minMs) pauses.add(new long[] {previousEnd, s[0]});
+            previousEnd = Math.max(previousEnd, s[1]);
+        }
+        if (durationMs != null && durationMs - previousEnd >= minMs) pauses.add(new long[] {previousEnd, durationMs});
+        return pauses;
     }
 
     /** Parses "silence_start: 1.23" / "silence_end: 2.5 | silence_duration: ..." lines. */

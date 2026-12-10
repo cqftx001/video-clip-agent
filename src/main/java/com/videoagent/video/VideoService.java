@@ -85,6 +85,15 @@ public class VideoService {
     }
 
     public VideoAsset upload(MultipartFile file, MultipartFile subtitle) throws IOException {
+        return upload(file, subtitle, null);
+    }
+
+    private static final Set<String> LANGUAGES = Set.of("zh", "en", "auto");
+
+    public VideoAsset upload(MultipartFile file, MultipartFile subtitle, String language) throws IOException {
+        if (language != null && !language.isBlank() && !LANGUAGES.contains(language)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "language must be zh, en or auto");
+        }
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "video file is required");
         }
@@ -101,6 +110,7 @@ public class VideoService {
         VideoAsset video = new VideoAsset();
         video.setTitle(file.getOriginalFilename());
         video.setSource("upload");
+        video.setLanguage(language == null || language.isBlank() ? null : language);
         video.setContentType(file.getContentType());
         video.setStatus(VideoStatus.UPLOADED);
         video.setFilePath("pending");

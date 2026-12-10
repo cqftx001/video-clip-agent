@@ -41,14 +41,17 @@ public class WhisperApiClient implements SpeechToText {
     }
 
     @Override
-    public List<RawSegment> transcribe(Path audioFile) {
+    public List<RawSegment> transcribe(Path audioFile, String language) {
         MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
         form.add("file", new FileSystemResource(audioFile));
         form.add("model", config.model());
         form.add("response_format", "verbose_json");
         form.add("timestamp_granularities[]", "segment");
-        if (config.language() != null && !config.language().isBlank()) form.add("language", config.language());
-        String prompt = buildPrompt(config.prompt(), config.hotwords());
+        String lang = effectiveLanguage(language, config.language());
+        if (lang != null) form.add("language", lang);
+        // The configured prompt is Chinese ("以下是普通话的句子…"); sending it with English audio pushed Whisper
+        // into writing Chinese, so it is only used when the language is Chinese.
+        String prompt = buildPrompt("zh".equals(lang) ? config.prompt() : "", config.hotwords());
         if (!prompt.isBlank()) form.add("prompt", prompt);
 
         JsonNode body = restClient.post()
@@ -59,6 +62,17 @@ public class WhisperApiClient implements SpeechToText {
                 .retrieve()
                 .body(JsonNode.class);
         return parseSegments(body);
+    }
+
+    /**
+     * The language field to send: the video's choice, else the configured default. "auto" (or blank) means
+     * send nothing, so the model detects the language. Real test: an English talk forced to "zh" came out
+     * as repeated nonsense Chinese for two minutes. (A local whisper-server must then be started with -l auto.)
+     */
+    static String effectiveLanguage(String videoLanguage, String configured) {
+        String l = videoLanguage == null || videoLanguage.isBlank() ? configured : videoLanguage;
+        if (l == null || l.isBlank() || l.equalsIgnoreCase("auto")) return null;
+        return l.strip().toLowerCase();
     }
 
     /**

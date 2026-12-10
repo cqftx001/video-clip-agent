@@ -31,9 +31,10 @@ public class VideoController {
     /** Upload a video, optionally with an .srt subtitle file. Processing continues in the background. */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<VideoDto> upload(@RequestParam("file") MultipartFile file,
-                                           @RequestParam(value = "subtitle", required = false) MultipartFile subtitle)
+                                           @RequestParam(value = "subtitle", required = false) MultipartFile subtitle,
+                                           @RequestParam(value = "language", required = false) String language)
             throws IOException {
-        VideoAsset video = videoService.upload(file, subtitle);
+        VideoAsset video = videoService.upload(file, subtitle, language);
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(VideoDto.from(video));
     }
 

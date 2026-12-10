@@ -82,3 +82,8 @@ app:
     # ffmpeg silencedetect: quieter than this for at least this long counts as a pause.
     silence-noise: -30dB
     silence-min-seconds: 0.2
+    # Better pause finder for videos with background music: silero VAD through whisper.cpp's tool
+    # (brew install whisper-cpp → whisper-vad-speech-segments) and the same model the whisper-server uses.
+    # Leave empty to use silencedetect.
+    vad-command: ${VAD_COMMAND:}
+    vad-model: ${VAD_MODEL:}

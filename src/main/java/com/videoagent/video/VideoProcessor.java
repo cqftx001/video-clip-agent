@@ -77,7 +77,7 @@ public class VideoProcessor {
                 // 2) No subtitles: extract audio and send it to cloud ASR.
                 Path mp3 = videoFile.resolveSibling(videoId + "-audio.mp3");
                 mediaTools.extractAudio(videoFile, mp3);
-                raw = speechToText.transcribe(mp3);
+                raw = speechToText.transcribe(mp3, video.getLanguage());
                 source = speechToText.name();
             } else {
                 throw new IllegalStateException("No subtitle file and ASR is not configured (set ASR_API_KEY).");

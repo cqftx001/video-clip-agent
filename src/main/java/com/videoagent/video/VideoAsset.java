@@ -23,6 +23,10 @@ public class VideoAsset {
     @Column(length = 2000)
     private String subtitleUrl;
 
+    /** Spoken language chosen at upload: "zh", "en" or "auto"; null = the configured default (zh). */
+    @Column(length = 8)
+    private String language;
+
     /** Path of the stored video file on local disk. */
     @Column(nullable = false)
     private String filePath;
@@ -66,6 +70,8 @@ public class VideoAsset {
     public void setTitle(String title) { this.title = title; }
     public String getSource() { return source; }
     public void setSource(String source) { this.source = source; }
+    public String getLanguage() { return language; }
+    public void setLanguage(String language) { this.language = language; }
     public String getSubtitleUrl() { return subtitleUrl; }
     public void setSubtitleUrl(String subtitleUrl) { this.subtitleUrl = subtitleUrl; }
     public boolean isFromLink() { return source != null && source.startsWith("http"); }

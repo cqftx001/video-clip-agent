@@ -15,6 +15,12 @@
       <input type="file" name="file" accept=".mp4,.m4v,.mov,.webm" required>
       <label>字幕文件（可选，.srt）。有字幕就直接用，没有字幕才调用云端语音转写。</label>
       <input type="file" name="subtitle" accept=".srt">
+      <label>说话语言（没有字幕时转写用）</label>
+      <select name="language">
+        <option value="zh" selected>中文</option>
+        <option value="en">英文</option>
+        <option value="auto">自动识别</option>
+      </select>
       <div style="margin-top:12px">
         <button type="submit" id="uploadBtn">上传并处理</button>
         <span id="uploadMsg" class="muted"></span>

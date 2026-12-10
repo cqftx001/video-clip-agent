@@ -106,6 +106,19 @@ class ClipPlanValidatorTest {
         assertThat(r.pieces().get(0).reason()).startsWith("[3] 观点证据");
     }
 
+    /** Real case: "这些话" (0.7 s) inside an evidence range got the floor and chopped a 30 s clip into crumbs. */
+    @Test
+    void shortFragmentsDoNotGetTheClaimFloor() {
+        List<TranscriptSegment> segs = List.of(
+                new TranscriptSegment(1L, 1, 0, 700, "这些话。"),
+                new TranscriptSegment(1L, 2, 700, 4700, "二十八岁不算老。"),
+                new TranscriptSegment(1L, 3, 4700, 8700, "但也不新鲜了。"));
+        var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick("S0003", 1, ""))), segs, 8_000,
+                java.util.Set.of("S0001", "S0002"), java.util.Set.of());
+        assertThat(r.pieces()).extracting(ClipPlanValidator.Piece::fromKey).containsExactly("S0002");
+        assertThat(r.pieces().get(0).toKey()).isEqualTo("S0003");
+    }
+
     @Test
     void unscoredLinesFillLeftoverTime() {
         var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick("S0001", 3, ""))), segments(), 9_000);
