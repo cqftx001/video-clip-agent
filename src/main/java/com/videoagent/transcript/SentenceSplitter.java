@@ -27,13 +27,15 @@ public final class SentenceSplitter {
     private SentenceSplitter() {
     }
 
-    public static List<RawSegment> resegment(List<RawSegment> segments) {
+    public static List<RawSegment> resegment(List<RawSegment> input) {
+        List<RawSegment> segments = new ArrayList<>(input);
+        segments.sort(java.util.Comparator.comparingLong(RawSegment::startMs));
         // 1) Flatten to characters, each with its own estimated start and end time.
         StringBuilder text = new StringBuilder();
         List<long[]> times = new ArrayList<>();
         for (RawSegment s : segments) {
-            String t = toFullWidth(s.text().strip());
-            if (t.isEmpty()) continue;
+            String t = s.text() == null ? "" : toFullWidth(s.text().strip());
+            if (t.isEmpty() || s.endMs() < s.startMs()) continue;
             if (!text.isEmpty() && isAsciiWord(text.charAt(text.length() - 1)) && isAsciiWord(t.charAt(0))) {
                 text.append(' ');           // "Redis" + "is" must not become "Redisis"
                 times.add(new long[] {s.startMs(), s.startMs()});

@@ -45,4 +45,14 @@ class SentenceSplitterTest {
                 new RawSegment(0, 1000, "用 Redis"), new RawSegment(1000, 2000, "cluster 做分片。")));
         assertThat(out.get(0).text()).isEqualTo("用 Redis cluster 做分片。");
     }
+
+    @Test
+    void aLonePeriodSegmentStillEndsTheSentenceBeforeIt() {
+        // Real whisper.cpp output: the "。" came back as its own tiny segment.
+        List<RawSegment> out = SentenceSplitter.resegment(List.of(
+                new RawSegment(0, 2000, "直接读数据库就好"),
+                new RawSegment(2000, 2100, "。"),
+                new RawSegment(2100, 4000, "今天就讲到这里。")));
+        assertThat(out).extracting(RawSegment::text).containsExactly("直接读数据库就好。", "今天就讲到这里。");
+    }
 }
