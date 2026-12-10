@@ -2,7 +2,7 @@ package com.videoagent.analysis;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.videoagent.analysis.AnalysisDto.AudienceDto;
+import com.videoagent.analysis.AnalysisDto.OffTopicDto;
 import com.videoagent.video.VideoAsset;
 import com.videoagent.video.VideoAssetRepository;
 import com.videoagent.video.VideoStatus;
@@ -89,12 +89,12 @@ public class AnalysisService {
     }
 
     AnalysisDto toDto(VideoAnalysis a) {
-        List<AudienceDto> audiences = List.of();
-        if (a.getAudienceJson() != null) {
+        List<OffTopicDto> offTopic = List.of();
+        if (a.getOffTopicJson() != null) {
             try {
-                audiences = mapper.readValue(a.getAudienceJson(), new TypeReference<>() { });
+                offTopic = mapper.readValue(a.getOffTopicJson(), new TypeReference<>() { });
             } catch (Exception e) {
-                log.warn("bad audience json in analysis {}", a.getId(), e);
+                log.warn("bad off-topic json in analysis {}", a.getId(), e);
             }
         }
         List<AnalysisDto.ToolCallDto> toolCalls = List.of();
@@ -105,7 +105,7 @@ public class AnalysisService {
                 log.warn("bad tool log json in analysis {}", a.getId(), e);
             }
         }
-        return AnalysisDto.of(a, claimRepository.findByAnalysisIdOrderBySeq(a.getId()), audiences,
+        return AnalysisDto.of(a, claimRepository.findByAnalysisIdOrderBySeq(a.getId()), offTopic,
                 observationRepository.findByAnalysisIdOrderById(a.getId()), toolCalls);
     }
 

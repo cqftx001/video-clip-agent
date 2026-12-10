@@ -7,7 +7,7 @@ import java.util.List;
  * The model only writes segment IDs like "S0012", never timestamps:
  * CitationValidator checks every ID and turns it into a time range.
  */
-public record AnalysisDraft(String oneLiner, String summary, List<ClaimDraft> claims, List<AudienceDraft> audiences) {
+public record AnalysisDraft(String oneLiner, String summary, List<ClaimDraft> claims, List<OffTopicDraft> offTopic) {
 
     /**
      * One core claim, with the condition it only holds under (may be empty) and its evidence.
@@ -25,7 +25,11 @@ public record AnalysisDraft(String oneLiner, String summary, List<ClaimDraft> cl
     public record EvidenceDraft(String from, String to, String note) {
     }
 
-    /** Who should watch, why (their need / what they gain), and where in the video that is shown. */
-    public record AudienceDraft(String who, String reason, List<String> evidence) {
+    /**
+     * A part of the video that is not core content (intro music, ad, lyrics, small talk …):
+     * segments from..to, a kind such as "片头" / "广告", and why. The summary should not rely on it,
+     * and M4 clipping can cut it.
+     */
+    public record OffTopicDraft(String from, String to, String kind, String reason) {
     }
 }
