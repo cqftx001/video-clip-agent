@@ -87,6 +87,29 @@ class ClipPlanValidatorTest {
     }
 
     @Test
+    void lineLabelCopiedIntoFromIsSplit() {
+        // Real case: the model wrote from = "S0005-S0007", to = "S0005-S0007".
+        var r = ClipPlanValidator.validate(new ClipDraft(List.of(new PieceDraft("S0005-S0007", "S0005-S0007", ""))),
+                segments(), 60_000, 10);
+        assertThat(r.problems()).isEmpty();
+        assertThat(r.pieces().get(0).fromKey()).isEqualTo("S0005");
+        assertThat(r.pieces().get(0).toKey()).isEqualTo("S0007");
+    }
+
+    @Test
+    void fitToLimitKeepsTheLongestSubsetUnderTheLimit() {
+        // Real case: units of 32.5 s, 42.2 s, 12 s, 12 s, target 60 s → 32.5 + 12 + 12 = 56.5 s
+        List<ClipPlanValidator.Piece> pieces = List.of(
+                new ClipPlanValidator.Piece("S0002", "S0004", 0, 32_500, ""),
+                new ClipPlanValidator.Piece("S0005", "S0007", 40_000, 82_200, ""),
+                new ClipPlanValidator.Piece("S0008", "S0008", 90_000, 102_000, ""),
+                new ClipPlanValidator.Piece("S0009", "S0009", 102_000, 114_000, ""));
+        assertThat(ClipPlanValidator.fitToLimit(pieces, 60_000)).extracting(ClipPlanValidator.Piece::fromKey)
+                .containsExactly("S0002", "S0008", "S0009");
+        assertThat(ClipPlanValidator.fitToLimit(pieces, 10_000)).isEmpty();
+    }
+
+    @Test
     void emptyPlanIsAProblem() {
         assertThat(ClipPlanValidator.validate(new ClipDraft(null), segments(), 10_000, 10).problems())
                 .containsExactly("没有任何有效片段");

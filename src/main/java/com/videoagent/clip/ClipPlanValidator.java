@@ -42,8 +42,13 @@ public final class ClipPlanValidator {
         List<Piece> pieces = new ArrayList<>();
         List<PieceDraft> drafts = draft == null || draft.pieces() == null ? List.of() : draft.pieces();
         for (PieceDraft p : drafts) {
-            String fk = CitationValidator.normalize(p.from());
-            String tk = CitationValidator.normalize(p.to() == null || p.to().isBlank() ? p.from() : p.to());
+            // The model sometimes copies a whole line label ("S0005-S0007") into from or to: take the first
+            // ID of "from" and the last ID of "to" (or of "from" when "to" is empty).
+            List<String> fromIds = ids(p.from());
+            List<String> toIds = ids(p.to());
+            if (toIds.isEmpty()) toIds = fromIds;
+            String fk = fromIds.isEmpty() ? null : fromIds.get(0);
+            String tk = toIds.isEmpty() ? null : toIds.get(toIds.size() - 1);
             TranscriptSegment from = fk == null ? null : byKey.get(fk);
             TranscriptSegment to = tk == null ? null : byKey.get(tk);
             if (from == null || to == null) {
@@ -118,6 +123,46 @@ public final class ClipPlanValidator {
     }
 
     static final int MAX_UNIT = 4;
+
+    private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("[Ss]\\d{1,5}");
+
+    /** All segment IDs in a string, normalized: "S0005-S0007" → [S0005, S0007]; "s2" → [S0002]. */
+    static List<String> ids(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null) return out;
+        java.util.regex.Matcher m = ID.matcher(raw);
+        while (m.find()) out.add(CitationValidator.normalize(m.group()));
+        return out;
+    }
+
+    /**
+     * Last resort when the plan is still too long after the revision: keep the subset of the model's own
+     * pieces whose total is as long as possible but not over the limit (0/1 knapsack, durations in 0.1 s).
+     * Only the model's choices are used, in video order, so nothing it did not pick gets in.
+     */
+    public static List<Piece> fitToLimit(List<Piece> pieces, long limitMs) {
+        int n = pieces.size();
+        int cap = (int) (limitMs / 100);
+        int[] w = new int[n];
+        for (int i = 0; i < n; i++) w[i] = (int) ((pieces.get(i).durationMs() + 99) / 100); // round up: never over
+        // best[i][c] = longest total using pieces i.. with capacity c
+        int[][] best = new int[n + 1][cap + 1];
+        for (int i = n - 1; i >= 0; i--) {
+            for (int c = 0; c <= cap; c++) {
+                best[i][c] = best[i + 1][c];
+                if (w[i] <= c) best[i][c] = Math.max(best[i][c], best[i + 1][c - w[i]] + w[i]);
+            }
+        }
+        List<Piece> kept = new ArrayList<>();
+        int c = cap;
+        for (int i = 0; i < n; i++) {
+            if (w[i] <= c && best[i][c] == best[i + 1][c - w[i]] + w[i]) {
+                kept.add(pieces.get(i));
+                c -= w[i];
+            }
+        }
+        return kept;
+    }
 
     static boolean endsMidSentence(String text) {
         String t = text == null ? "" : text.strip();

@@ -31,6 +31,7 @@ import org.springframework.stereotype.Component;
  * Background clip job. Steps:
  *  1. plan   – the LLM picks whole-sentence ranges (IDs only), using the transcript + claims + off-topic parts;
  *  2. check  – ClipPlanValidator checks IDs and total duration in code; if over target, send it back once;
+ *             still over → keep the best-fitting subset of the model's pieces (knapsack);
  *  3. snap   – move every cut into a pause (ffmpeg silencedetect), outward first, so no word is cut in half;
  *  4. render – one ffmpeg call: trim each piece, concat them, re-encode;
  *  5. subs   – shift the kept sentences to the new timeline and write .srt / .vtt.
@@ -103,6 +104,21 @@ public class ClipProcessor {
             if (plan.pieces().isEmpty()) {
                 throw new IllegalStateException("The model picked no valid segments: " + String.join("; ", plan.problems()));
             }
+            List<String> notes = new ArrayList<>(plan.problems());
+            long limit = job.getTargetMs() + job.getTargetMs() * settings.allowedOverPercent() / 100;
+            if (plan.totalMs() > limit) {
+                // Still too long after one revision: the program picks from the model's pieces (knapsack).
+                List<ClipPlanValidator.Piece> fitted = ClipPlanValidator.fitToLimit(plan.pieces(), job.getTargetMs());
+                if (fitted.isEmpty()) throw new IllegalStateException("Every piece the model picked is longer than the target.");
+                long fittedTotal = fitted.stream().mapToLong(ClipPlanValidator.Piece::durationMs).sum();
+                notes.add(String.format(java.util.Locale.ROOT, "程序从模型选的 %d 段里保留 %d 段，%.1f 秒",
+                        plan.pieces().size(), fitted.size(), fittedTotal / 1000.0));
+                plan = new ClipPlanValidator.Result(fitted, fittedTotal, plan.problems());
+            }
+            if (plan.totalMs() < job.getTargetMs() * 7 / 10) {
+                notes.add(String.format(java.util.Locale.ROOT, "成片 %.1f 秒，比目标短 %.1f 秒",
+                        plan.totalMs() / 1000.0, (job.getTargetMs() - plan.totalMs()) / 1000.0));
+            }
 
             // 3: snap cuts into pauses.
             long t1 = System.currentTimeMillis();
@@ -111,7 +127,7 @@ public class ClipProcessor {
             List<PieceDto> pieces = snapPieces(plan.pieces(), silences, settings.snapWindowMs(), duration);
             if (pieces.isEmpty()) throw new IllegalStateException("All pieces were too short after snapping.");
             long total = pieces.stream().mapToLong(p -> p.cutEndMs() - p.cutStartMs()).sum();
-            String warning = plan.problems().isEmpty() ? null : "修改一次后仍有问题：" + String.join("；", plan.problems());
+            String warning = notes.isEmpty() ? null : "修改一次后仍有问题：" + String.join("；", notes);
             job.recordPlan(analysis == null ? null : analysis.getId(), mapper.writeValueAsString(pieces), total,
                     revisions, warning, llmMillis);
             jobRepository.save(job);
