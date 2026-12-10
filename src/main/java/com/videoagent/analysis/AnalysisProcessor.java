@@ -2,7 +2,7 @@ package com.videoagent.analysis;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.videoagent.AppProperties;
-import com.videoagent.analysis.AnalysisDto.AudienceDto;
+import com.videoagent.analysis.AnalysisDto.OffTopicDto;
 import com.videoagent.analysis.AnalysisDto.EvidenceDto;
 import com.videoagent.transcript.TranscriptSegment;
 import com.videoagent.transcript.TranscriptSegmentRepository;
@@ -127,10 +127,11 @@ public class AnalysisProcessor {
     /** Claims and the DONE status are written in one transaction: the page never sees half a result. */
     private void save(VideoAnalysis analysis, CitationValidator.Result result, long llmMillis, VideoTools tools)
             throws Exception {
-        List<AudienceDto> audiences = result.audiences().stream()
-                .map(a -> new AudienceDto(a.who(), a.reason(), a.evidence().stream().map(EvidenceDto::from).toList()))
+        List<OffTopicDto> offTopic = result.offTopic().stream()
+                .map(o -> new OffTopicDto(o.range().fromKey(), o.range().toKey(), o.range().startMs(), o.range().endMs(),
+                        o.kind(), o.reason()))
                 .toList();
-        String audienceJson = mapper.writeValueAsString(audiences);
+        String offTopicJson = mapper.writeValueAsString(offTopic);
 
         tx.executeWithoutResult(status -> {
             List<Claim> claims = new ArrayList<>();
@@ -141,7 +142,7 @@ public class AnalysisProcessor {
             }
             claimRepository.saveAll(claims);
             if (tools != null) saveTools(analysis, tools);
-            analysis.markDone(result.oneLiner(), result.summary(), audienceJson,
+            analysis.markDone(result.oneLiner(), result.summary(), offTopicJson,
                     result.citationsTotal(), result.citationsValid(), result.droppedClaims(),
                     String.join("; ", result.rejected()), llmMillis);
             analysisRepository.save(analysis);

@@ -75,6 +75,8 @@ public final class SentenceSplitter {
     /**
      * Chinese text should use full-width punctuation. A comma or colon between two digits stays
      * as it is ("1,000", "12:30"); periods are never touched because of "3.5" and "v1.2".
+     * Whisper sometimes writes a space instead of a comma between Chinese clauses ("大家好 今天");
+     * a space between two Chinese characters becomes "，" (a space next to English, as in "用 Redis", stays).
      */
     static String toFullWidth(String s) {
         StringBuilder sb = new StringBuilder(s.length());
@@ -88,10 +90,18 @@ public final class SentenceSplitter {
                 case '?' -> sb.append('？');
                 case '!' -> sb.append('！');
                 case ';' -> sb.append('；');
+                case ' ' -> {
+                    boolean cjkBoth = i > 0 && i < s.length() - 1 && isCjk(s.charAt(i - 1)) && isCjk(s.charAt(i + 1));
+                    sb.append(cjkBoth ? '，' : ' ');
+                }
                 default -> sb.append(c);
             }
         }
         return sb.toString();
+    }
+
+    private static boolean isCjk(char c) {
+        return Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN;
     }
 
     private static boolean isAsciiWord(char c) {

@@ -30,7 +30,26 @@ mvn spring-boot:run
 # 页面上传 samples/sample.mp4 + samples/sample.srt
 ```
 
-要用云端语音转写（没有字幕时）：
+**适用范围**：以讲话为主的视频（演讲、课程、技术分享、访谈）。逐字稿来自语音；纯画面、纯音乐的视频不在范围内。
+
+### 语音转写（推荐：本地 whisper.cpp + VAD，免费、不出网）
+
+```bash
+brew install whisper-cpp
+# 模型放到 ./data/models/（data/ 不进 git）
+#   ggml-large-v3-turbo.bin  (~1.6GB)  https://huggingface.co/ggerganov/whisper.cpp
+#   ggml-silero-v5.1.2.bin   (~1MB, VAD) https://huggingface.co/ggml-org/whisper-vad
+whisper-server -m data/models/ggml-large-v3-turbo.bin --host 127.0.0.1 --port 9000 \
+  --inference-path /v1/audio/transcriptions -l zh --convert \
+  --vad --vad-model data/models/ggml-silero-v5.1.2.bin
+
+export ASR_BASE_URL=http://127.0.0.1:9000/v1 ASR_API_KEY=local ASR_MODEL=large-v3-turbo
+export ASR_HOTWORDS="Redis, Canal, binlog"   # 可选：视频里会出现的专有名词，减少同音错字
+```
+
+**一定要开 VAD**：实测在 30 秒纯音乐片头上，Whisper 以很高的置信度“听出”了“请不吝点赞 订阅 转发 打赏支持明镜与点点栏目”，置信度阈值拦不住；开 VAD 后纯音乐段不送去转写，幻听消失，时间轴仍是原视频的。不支持 VAD 的服务（如 OpenAI whisper-1）由 `SegmentCleaner` 里的已知幻听短语黑名单兜底。
+
+也可以用任何 OpenAI 兼容、返回 `verbose_json` 分段的云端转写服务：
 
 ```bash
 export ASR_API_KEY=sk-...                       # 必填
@@ -148,7 +167,7 @@ Spring AI 负责工具循环：模型要调工具 → 执行 Java 方法 → 结
 
 - `video_asset`：素材 ID、来源、文件路径、时长、状态、转写来源、错误信息
 - `transcript_segment`：视频 ID、序号、稳定 ID（`S0001`）、开始/结束毫秒、原文
-- `analysis`：视频 ID、状态、模式（`transcript-only`）、模型名、一句话结论、总结、受众（JSON）、引用统计、错误信息
+- `analysis`：视频 ID、状态、模式（`transcript-only` / `agent`）、模型名、一句话结论、总结、非核心片段（JSON）、引用统计、错误信息
 - `claim` + `claim_evidence`：观点、限定条件；每条证据存起止句段 ID 和**已换算好的**起止毫秒、短说明；M3 画面证据多一个 `visual_key`（V1）
 - `frame_observation`（M3）：分析 ID、V 编号、句段区间、截图时间点、问题、视觉模型回答、是否成功。截图文件在 `data/videos/frames/{分析ID}/V1_1.jpg`
 - `analysis` 在 M3 多了 `tool_call_count / frame_count / tool_log_json`，评测的“模型调用、抽帧次数”直接从库里取
@@ -174,6 +193,12 @@ Spring AI 负责工具循环：模型要调工具 → 执行 Java 方法 → 结
 - **每次分析新增一行，不覆盖。** M3 加了工具（上下文查询、抽帧）以后，可以拿同一视频的“只读转写基线”和 Agent 版本对比。
   *Each run is a new row, so the transcript-only baseline can be compared with the M3 agent on the same video.*
 - **时间统一用毫秒存储**，只在播放器（秒）和 FFmpeg 边界换算。
+- **（M3 后）转写后处理**：Whisper 按 10–30 秒的窗口切段，会把词从中间截断；`SentenceSplitter` 把文字拼起来按 。！？ 重新切句，每个字按所在段时长平均分时间来估算句子起止。字幕文件是人切的，保持原样。
+  *ASR windows cut words in half, so the text is re-cut at sentence ends; times are estimated per character.*
+- **（M3 后）总结只写核心内容**：模型先把片头、广告、歌词、闲聊等标成“非核心片段”（offTopic，句段区间 + 类型），总结 100–200 字、观点 3–5 条只基于核心内容。删掉了“适合谁看”：它是推测，没有可核对的原文依据，最容易幻觉。非核心片段以后给 M4 精剪当“可以剪掉”的候选。
+  *The model marks intro/ads/lyrics as off-topic ranges; the summary is short and only uses core content. "Who should watch" was removed because it can't be checked against the source.*
+- **（M3 后）Agent 拆成两次调用**：真实测试中，只要请求里同时有 `.entity()` 附加的“按这个 JSON 格式输出”，qwen-plus 就一次工具都不调；去掉格式说明后会调用。所以第一步带工具查证、只写查证记录，第二步不带工具、生成 JSON。
+  *With the JSON-format instructions in the same request, qwen-plus never called a tool; splitting "check with tools" and "write JSON" fixed it.*
 - **（M3）链接导入要防 SSRF。** 服务器替用户去请求一个用户给的 URL，如果不检查，别人可以让它去读内网或云服务器的元数据地址（169.254.169.254）。所以只收 https，先解析域名、拒绝内网/本机地址；跳转自己一跳一跳跟，每跳都重新检查。已知漏洞：检查和真正连接之间 DNS 可能被换（DNS rebinding），生产环境要在出口代理或连接时再校验。
   *The server fetches a user-supplied URL, so it checks every hop (https only, no private/loopback/link-local addresses). DNS rebinding between check and connect is a known gap.*
 - **（M3）工具只有两个，且都有次数上限。** 工具越多模型越容易乱调；上限写在工具里面，超了就返回一句“次数已用完”，模型读到自然收尾，不需要在外面控制循环。工具出错（ID 不存在、看图失败）也是返回文字而不是抛异常，一次坏调用不会让整个分析失败。

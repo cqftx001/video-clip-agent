@@ -86,7 +86,7 @@ public class VideoProcessor {
             if (!source.equals("srt")) {
                 // ASR windows end mid-word; re-cut into whole sentences (subtitle files are kept as cut).
                 // Raw output goes in as is: a lone "。" segment still has to close the sentence before it.
-                raw = SentenceSplitter.resegment(raw);
+                raw = SentenceSplitter.resegment(SegmentCleaner.dropKnownHallucinations(raw));
             }
             List<RawSegment> cleaned = SegmentCleaner.clean(raw, duration);
             if (cleaned.isEmpty()) {

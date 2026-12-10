@@ -6,7 +6,7 @@ import java.util.List;
 
 /** What the page gets: the analysis plus its claims, every citation already resolved to milliseconds. */
 public record AnalysisDto(Long id, Long videoId, AnalysisStatus status, String mode, String model,
-                          String oneLiner, String summary, List<ClaimDto> claims, List<AudienceDto> audiences,
+                          String oneLiner, String summary, List<ClaimDto> claims, List<OffTopicDto> offTopic,
                           int citationsTotal, int citationsValid, int claimsDropped, String rejectedCitations,
                           String errorMessage, long llmMillis, int toolCallCount, int frameCount,
                           List<ObservationDto> observations, List<ToolCallDto> toolCalls,
@@ -30,7 +30,8 @@ public record AnalysisDto(Long id, Long videoId, AnalysisStatus status, String m
         }
     }
 
-    public record AudienceDto(String who, String reason, List<EvidenceDto> evidence) {
+    /** A non-core part of the video (kind e.g. "片头", "广告"), already resolved to milliseconds. */
+    public record OffTopicDto(String from, String to, long startMs, long endMs, String kind, String reason) {
     }
 
     /** One frame observation with the URLs of its frame images. */
@@ -61,10 +62,10 @@ public record AnalysisDto(Long id, Long videoId, AnalysisStatus status, String m
         }
     }
 
-    static AnalysisDto of(VideoAnalysis a, List<Claim> claims, List<AudienceDto> audiences,
+    static AnalysisDto of(VideoAnalysis a, List<Claim> claims, List<OffTopicDto> offTopic,
                           List<FrameObservation> observations, List<ToolCallDto> toolCalls) {
         return new AnalysisDto(a.getId(), a.getVideoId(), a.getStatus(), a.getMode(), a.getModel(),
-                a.getOneLiner(), a.getSummary(), claims.stream().map(ClaimDto::from).toList(), audiences,
+                a.getOneLiner(), a.getSummary(), claims.stream().map(ClaimDto::from).toList(), offTopic,
                 a.getCitationsTotal(), a.getCitationsValid(), a.getClaimsDropped(), a.getRejectedCitations(),
                 a.getErrorMessage(), a.getLlmMillis(), a.getToolCallCount(), a.getFrameCount(),
                 observations.stream().map(o -> ObservationDto.from(o, a.getVideoId())).toList(), toolCalls,

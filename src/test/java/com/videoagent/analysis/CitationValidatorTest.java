@@ -2,7 +2,7 @@ package com.videoagent.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.videoagent.analysis.AnalysisDraft.AudienceDraft;
+import com.videoagent.analysis.AnalysisDraft.OffTopicDraft;
 import com.videoagent.analysis.AnalysisDraft.ClaimDraft;
 import com.videoagent.analysis.AnalysisDraft.EvidenceDraft;
 import com.videoagent.transcript.TranscriptSegment;
@@ -115,15 +115,19 @@ class CitationValidatorTest {
     }
 
     @Test
-    void audienceEvidenceIsFilteredButAudienceKept() {
+    void offTopicRangesMayBeLongButMustExist() {
         AnalysisDraft draft = new AnalysisDraft("一句话", "",
-                List.of(new ClaimDraft("观点", "", List.of(new EvidenceDraft("S0001", "", "")))),
-                List.of(new AudienceDraft("准备面试的后端学生", "想知道缓存怎么讲", List.of("S0004", "S0404"))));
+                List.of(new ClaimDraft("观点", "", List.of(new EvidenceDraft("S0013", "", "")))),
+                List.of(new OffTopicDraft("S0012", "S0001", "片头", "背景音乐"),   // 12 segments, reversed: still fine
+                        new OffTopicDraft("S0404", "", "广告", "不存在")));
 
         var r = new CitationValidator(segments(), 100_000L, 8).validate(draft);
 
-        assertThat(r.audiences()).hasSize(1);
-        assertThat(r.audiences().get(0).evidence()).extracting(CitationValidator.Evidence::fromKey).containsExactly("S0004");
+        assertThat(r.offTopic()).hasSize(1);
+        assertThat(r.offTopic().get(0).range().fromKey()).isEqualTo("S0001");
+        assertThat(r.offTopic().get(0).range().endMs()).isEqualTo(60_000);
+        assertThat(r.offTopic().get(0).kind()).isEqualTo("片头");
+        assertThat(r.citationsTotal()).isEqualTo(1);
     }
 
     @Test

@@ -37,11 +37,11 @@ public class VideoAnalysis {
     private String summary;
 
     /**
-     * Audience recommendations as a JSON string. They are only displayed, never queried,
-     * so a JSON column is enough; claims get their own table because M4 clipping reuses their evidence.
+     * Off-topic ranges (intro, ad, lyrics …) as a JSON string. Only displayed for now (and used by M4
+     * clipping as "cut this"), never queried, so a JSON column is enough.
      */
     @Lob
-    private String audienceJson;
+    private String offTopicJson;
 
     // Citation check results, so "citation validity" is a number we can report per run.
     private int citationsTotal;
@@ -86,13 +86,13 @@ public class VideoAnalysis {
         this.finishedAt = Instant.now();
     }
 
-    public void markDone(String oneLiner, String summary, String audienceJson,
+    public void markDone(String oneLiner, String summary, String offTopicJson,
                          int citationsTotal, int citationsValid, int claimsDropped, String rejectedCitations,
                          long llmMillis) {
         this.status = AnalysisStatus.DONE;
         this.oneLiner = oneLiner.length() > 500 ? oneLiner.substring(0, 500) : oneLiner;
         this.summary = summary;
-        this.audienceJson = audienceJson;
+        this.offTopicJson = offTopicJson;
         this.citationsTotal = citationsTotal;
         this.citationsValid = citationsValid;
         this.claimsDropped = claimsDropped;
@@ -114,7 +114,7 @@ public class VideoAnalysis {
     public String getModel() { return model; }
     public String getOneLiner() { return oneLiner; }
     public String getSummary() { return summary; }
-    public String getAudienceJson() { return audienceJson; }
+    public String getOffTopicJson() { return offTopicJson; }
     public int getCitationsTotal() { return citationsTotal; }
     public int getCitationsValid() { return citationsValid; }
     public int getClaimsDropped() { return claimsDropped; }

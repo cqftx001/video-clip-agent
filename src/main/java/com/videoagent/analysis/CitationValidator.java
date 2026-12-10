@@ -1,6 +1,6 @@
 package com.videoagent.analysis;
 
-import com.videoagent.analysis.AnalysisDraft.AudienceDraft;
+import com.videoagent.analysis.AnalysisDraft.OffTopicDraft;
 import com.videoagent.analysis.AnalysisDraft.ClaimDraft;
 import com.videoagent.analysis.AnalysisDraft.EvidenceDraft;
 import com.videoagent.transcript.TranscriptSegment;
@@ -82,19 +82,16 @@ public class CitationValidator {
             }
         }
 
-        List<ValidAudience> audiences = new ArrayList<>();
-        for (AudienceDraft a : nullSafe(draft.audiences())) {
-            if (isBlank(a.who())) continue;
-            List<Evidence> evidence = new ArrayList<>();
-            for (String id : nullSafe(a.evidence())) {
-                Evidence ok = check(id, id, "");
-                if (ok != null) evidence.add(ok);
-            }
-            audiences.add(new ValidAudience(a.who().trim(), trim(a.reason()), evidence));
+        // Off-topic ranges use the same rules (existing IDs, ordered, inside the video) but may be long:
+        // a 2-minute intro is one range. They are not counted as citations.
+        List<ValidOffTopic> offTopic = new ArrayList<>();
+        for (OffTopicDraft o : nullSafe(draft.offTopic())) {
+            Evidence range = resolveRange(o.from(), isBlank(o.to()) ? o.from() : o.to());
+            if (range != null) offTopic.add(new ValidOffTopic(range, trim(o.kind()), trim(o.reason())));
         }
 
         String summary = cleanSummary(draft.summary());
-        return new Result(trim(draft.oneLiner()), summary, claims, audiences, dropped, total, valid, List.copyOf(rejected));
+        return new Result(trim(draft.oneLiner()), summary, claims, offTopic, dropped, total, valid, List.copyOf(rejected));
     }
 
     /** Keeps valid "[S0012]" markers (normalized), deletes the rest so the page never shows a dead link. */
@@ -145,6 +142,16 @@ public class CitationValidator {
         return new Evidence(o.fromKey(), o.toKey(), o.startMs(), o.endMs(), "画面", o.key());
     }
 
+    /** Range lookup without the citation counters and without the max-span rule. Null if an ID is unknown. */
+    private Evidence resolveRange(String fromRaw, String toRaw) {
+        String fk = normalize(fromRaw), tk = normalize(toRaw);
+        TranscriptSegment from = fk == null ? null : byKey.get(fk);
+        TranscriptSegment to = tk == null ? null : byKey.get(tk);
+        if (from == null || to == null) return null;
+        if (to.getSeq() < from.getSeq()) { TranscriptSegment t = from; from = to; to = t; }
+        return new Evidence(from.getSegKey(), to.getSegKey(), from.getStartMs(), to.getEndMs(), "", null);
+    }
+
     private Evidence reject(String reason) {
         rejected.add(reason);
         return null;
@@ -177,10 +184,10 @@ public class CitationValidator {
     public record ValidClaim(String text, String qualifier, List<Evidence> evidence) {
     }
 
-    public record ValidAudience(String who, String reason, List<Evidence> evidence) {
+    public record ValidOffTopic(Evidence range, String kind, String reason) {
     }
 
-    public record Result(String oneLiner, String summary, List<ValidClaim> claims, List<ValidAudience> audiences,
+    public record Result(String oneLiner, String summary, List<ValidClaim> claims, List<ValidOffTopic> offTopic,
                          int droppedClaims, int citationsTotal, int citationsValid, List<String> rejected) {
     }
 }

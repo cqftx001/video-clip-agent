@@ -55,4 +55,9 @@ class SentenceSplitterTest {
                 new RawSegment(2100, 4000, "今天就讲到这里。")));
         assertThat(out).extracting(RawSegment::text).containsExactly("直接读数据库就好。", "今天就讲到这里。");
     }
+
+    @Test
+    void aSpaceBetweenChineseClausesBecomesACommaButNotNextToEnglish() {
+        assertThat(SentenceSplitter.toFullWidth("大家好 今天聊缓存 用 Redis 做")).isEqualTo("大家好，今天聊缓存，用 Redis 做");
+    }
 }

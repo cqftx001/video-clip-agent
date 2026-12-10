@@ -45,6 +45,9 @@ video { width: 100%; background: #000; border-radius: 6px; }
 .seg .time { flex: none; font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: #0969da; padding-top: 3px; }
 .seg .id { flex: none; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #8c959f; padding-top: 4px; }
 /* M3 */
+.seg.offtopic { opacity: .45; }
+.seg.offtopic .text { text-decoration: line-through dotted #8c959f; }
+#analysis ul.offtopic { padding-left: 20px; }
 #runPicker { width: 100%; margin-bottom: 8px; padding: 4px; font-size: 13px; }
 .run-buttons { display: inline-flex; gap: 6px; margin-left: auto; }
 #analysis .meta .run { margin-left: 0; }

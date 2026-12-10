@@ -206,6 +206,19 @@ function renderToolLog(a) {
       <pre>${escapeHtml(c.result)}</pre></li>`).join('')}</ol></details>`;
 }
 
+/** Grey out the transcript lines that this analysis marked as non-core (intro, ad, lyrics …). */
+function markOffTopic(ranges) {
+  transcriptEl.querySelectorAll('.seg.offtopic').forEach(el => el.classList.remove('offtopic'));
+  for (const r of ranges) {
+    const from = segments.findIndex(s => s.id === r.from), to = segments.findIndex(s => s.id === r.to);
+    for (let i = from; i >= 0 && i <= to; i++) {
+      const el = document.getElementById(segments[i].id);
+      el.classList.add('offtopic');
+      el.title = r.kind + (r.reason ? '：' + r.reason : '');
+    }
+  }
+}
+
 function renderAnalysis(a, runs) {
   const buttons = `<span class="run-buttons">
       <button class="run" data-mode="transcript-only">基线分析</button>
@@ -235,12 +248,14 @@ function renderAnalysis(a, runs) {
           ${c.qualifier ? `<div class="qualifier">前提：${escapeHtml(c.qualifier)}</div>` : ''}
           <div class="chips">${c.evidence.map(chip).join('')}</div>
         </li>`).join('')}</ol>
-      ${a.audiences.length ? `<h4>适合谁看</h4>
-      <ul class="audiences">${a.audiences.map(u => `
-        <li><b>${escapeHtml(u.who)}</b>：${escapeHtml(u.reason)} <span class="chips">${u.evidence.map(chip).join('')}</span></li>`).join('')}</ul>` : ''}
+      ${a.offTopic && a.offTopic.length ? `<h4>非核心片段（总结不引用，逐字稿里灰显）</h4>
+      <ul class="offtopic">${a.offTopic.map(o => `
+        <li><b>${escapeHtml(o.kind)}</b> ${chip({ from: o.from, to: o.to, startMs: o.startMs, endMs: o.endMs })}
+          <span class="muted">${escapeHtml(o.reason || '')}</span></li>`).join('')}</ul>` : ''}
       ${renderObservations(a)}
       ${renderToolLog(a)}`;
   }
+  markOffTopic(a && a.status === 'DONE' ? a.offTopic || [] : []);
   analysisEl.querySelectorAll('.run').forEach(b => b.addEventListener('click', () => startAnalysis(b.dataset.mode)));
   document.getElementById('runPicker')?.addEventListener('change', e => { selectedRun = e.target.value; loadAnalysis(); });
   analysisEl.querySelectorAll('.cite').forEach(el => el.addEventListener('click', () => {

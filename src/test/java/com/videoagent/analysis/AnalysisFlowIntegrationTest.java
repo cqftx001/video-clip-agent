@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.videoagent.analysis.AnalysisDraft.AudienceDraft;
+import com.videoagent.analysis.AnalysisDraft.OffTopicDraft;
 import com.videoagent.analysis.AnalysisDraft.ClaimDraft;
 import com.videoagent.analysis.AnalysisDraft.EvidenceDraft;
 import java.nio.charset.StandardCharsets;
@@ -63,7 +63,7 @@ class AnalysisFlowIntegrationTest {
                                 new EvidenceDraft("S0001", "S0002", "开场"),
                                 new EvidenceDraft("S0042", "", "不存在"))),
                         new ClaimDraft("没有出处的观点", "", List.of(new EvidenceDraft("S0100", "", "")))),
-                List.of(new AudienceDraft("新手", "想看完整流程", List.of("S0002")))));
+                List.of(new OffTopicDraft("S0002", "", "片尾", "结束语"))));
 
         long videoId = uploadAndWaitReady();
 
@@ -85,10 +85,12 @@ class AnalysisFlowIntegrationTest {
         assertThat(claim.get("evidence").get(0).get("to").asText()).isEqualTo("S0002");
         assertThat(claim.get("evidence").get(0).get("startMs").asLong()).isEqualTo(0);
         assertThat(claim.get("evidence").get(0).get("endMs").asLong()).isEqualTo(4000);
-        assertThat(a.get("audiences").get(0).get("evidence").get(0).get("startMs").asLong()).isEqualTo(2000);
-        // 6 citations: S0001, S0042 in summary; S0001-S0002, S0042, S0100 in claims; S0002 in audience
-        assertThat(a.get("citationsTotal").asInt()).isEqualTo(6);
-        assertThat(a.get("citationsValid").asInt()).isEqualTo(3);
+        JsonNode off = a.get("offTopic").get(0);
+        assertThat(off.get("kind").asText()).isEqualTo("片尾");
+        assertThat(off.get("startMs").asLong()).isEqualTo(2000);
+        // 5 citations: S0001, S0042 in summary; S0001-S0002, S0042, S0100 in claims (off-topic ranges are not citations)
+        assertThat(a.get("citationsTotal").asInt()).isEqualTo(5);
+        assertThat(a.get("citationsValid").asInt()).isEqualTo(2);
         assertThat(a.get("claimsDropped").asInt()).isEqualTo(1);
     }
 
