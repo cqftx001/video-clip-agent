@@ -2,14 +2,24 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>视频理解 Agent</title>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header><a href="/">视频理解 Agent</a><span class="muted">M3 · 链接导入与视觉补证</span></header>
+<header><a href="/">视频理解与精剪 Agent</a><span class="muted">讲话类视频 → 带原文证据的总结 → 指定时长的原声精剪</span></header>
 <main>
   <div class="card">
-    <h3 style="margin-top:0">上传视频</h3>
+    <h3 style="margin-top:0">我的视频</h3>
+    <table>
+      <thead><tr><th>ID</th><th>标题</th><th>时长</th><th>语言</th><th>状态</th><th>转写来源</th><th></th></tr></thead>
+      <tbody id="videoRows"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
+    </table>
+  </div>
+  <details id="addBox" class="card">
+    <summary><b>＋ 添加视频</b> <span class="muted">上传文件或粘贴 https 直链</span></summary>
+  <div class="subcard">
+    <h3 style="margin-top:0">上传文件</h3>
     <form id="uploadForm">
       <label>视频文件（mp4 / mov / webm）</label>
       <input type="file" name="file" accept=".mp4,.m4v,.mov,.webm" required>
@@ -28,7 +38,7 @@
     </form>
   </div>
 
-  <div class="card">
+  <div class="subcard">
     <h3 style="margin-top:0">或者粘贴视频链接</h3>
     <form id="linkForm">
       <label>视频直链（https，打开就是 .mp4 文件本身；网页分享链接如 B 站页面暂不支持）</label>
@@ -42,13 +52,7 @@
     </form>
   </div>
 
-  <div class="card">
-    <h3 style="margin-top:0">我的视频</h3>
-    <table>
-      <thead><tr><th>ID</th><th>标题</th><th>时长</th><th>状态</th><th>转写来源</th><th></th></tr></thead>
-      <tbody id="videoRows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
-    </table>
-  </div>
+  </details>
 </main>
 <script src="common.js"></script>
 <script>
@@ -57,7 +61,8 @@ const rows = document.getElementById('videoRows');
 async function loadList() {
   const videos = await getJson('/api/videos');
   if (videos.length === 0) {
-    rows.innerHTML = '<tr><td colspan="6" class="muted">还没有视频</td></tr>';
+    rows.innerHTML = '<tr><td colspan="7" class="muted">还没有视频，点下面“添加视频”。</td></tr>';
+    document.getElementById('addBox').open = true;
     return;
   }
   rows.innerHTML = videos.map(v => `
@@ -65,6 +70,7 @@ async function loadList() {
       <td>${v.id}</td>
       <td><a href="video.html?id=${v.id}">${escapeHtml(v.title)}</a>${v.source && v.source !== 'upload' ? ' <span class="muted" title="' + escapeHtml(v.source) + '">链接</span>' : ''}</td>
       <td>${formatMs(v.durationMs)}</td>
+      <td>${({ zh: '中文', en: '英文', auto: '自动' })[v.language] || ''}</td>
       <td><span class="status ${v.status}">${v.status}</span></td>
       <td>${v.transcriptSource ? escapeHtml(v.transcriptSource) : ''}</td>
       <td>${v.status === 'FAILED' ? `<span class="error" title="${escapeHtml(v.errorMessage || '')}">失败</span>` : ''}</td>
@@ -106,7 +112,7 @@ document.getElementById('linkForm').addEventListener('submit', async (e) => {
   }
 });
 
-loadList().catch(err => rows.innerHTML = `<tr><td colspan="6" class="error">${escapeHtml(err.message)}</td></tr>`);
+loadList().catch(err => rows.innerHTML = `<tr><td colspan="7" class="error">${escapeHtml(err.message)}</td></tr>`);
 </script>
 </body>
 </html>

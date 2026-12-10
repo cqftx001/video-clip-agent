@@ -134,18 +134,24 @@ public class ClipProcessor {
         }
     }
 
-    /** VAD pauses when the tool is configured (ignores background music), otherwise ffmpeg silencedetect. */
+    /**
+     * Pauses from ffmpeg silencedetect, plus VAD pauses when the tool is configured. Both, not one or the other:
+     * VAD finds pauses under background music, but it pads speech and merged a 0.23 s pause in clean speech that
+     * silencedetect found (real retest: a clip that had 2/2 cuts in pauses dropped to 0/2 with VAD alone).
+     */
     private List<long[]> findPauses(Path source) throws java.io.IOException {
+        List<long[]> pauses = new ArrayList<>(
+                mediaTools.detectSilences(source, settings.silenceNoise(), settings.silenceMinSeconds()));
         String cmd = settings.vadCommand();
         String model = settings.vadModel();
         if (cmd != null && !cmd.isBlank() && model != null && Files.exists(Path.of(model))) {
             try {
-                return mediaTools.detectPausesByVad(source, cmd, model, settings.silenceMinSeconds());
+                pauses.addAll(mediaTools.detectPausesByVad(source, cmd, model, settings.silenceMinSeconds()));
             } catch (Exception e) {
-                log.warn("VAD failed ({}), falling back to silencedetect", e.getMessage());
+                log.warn("VAD failed ({}), using silencedetect only", e.getMessage());
             }
         }
-        return mediaTools.detectSilences(source, settings.silenceNoise(), settings.silenceMinSeconds());
+        return pauses;
     }
 
     /**
@@ -158,8 +164,11 @@ public class ClipProcessor {
         long previousEnd = 0;
         long clipTime = 0;
         for (ClipPlanValidator.Piece p : pieces) {
-            long start = Math.max(previousEnd, Math.max(0, CutSnapper.snap(p.startMs(), silences, outwardMs, inwardMs, true)));
-            long end = Math.min(durationMs, CutSnapper.snap(p.endMs(), silences, outwardMs, inwardMs, false));
+            // Inward snapping may eat at most 1/4 of the piece at each end. Real test: a 2.46 s line had a
+            // pause 0.5 s in from its start and 1.3 s in from its end, both ends moved in, 0.61 s was left.
+            long inward = Math.min(inwardMs, (p.endMs() - p.startMs()) / 4);
+            long start = Math.max(previousEnd, Math.max(0, CutSnapper.snap(p.startMs(), silences, outwardMs, inward, true)));
+            long end = Math.min(durationMs, CutSnapper.snap(p.endMs(), silences, outwardMs, inward, false));
             if (end - start < MIN_PIECE_MS) continue;
             out.add(new PieceDto(p.fromKey(), p.toKey(), p.startMs(), p.endMs(), start, end, clipTime, p.reason(),
                     CutSnapper.inPause(start, silences), CutSnapper.inPause(end, silences)));

@@ -39,6 +39,17 @@ class ClipProcessorTest {
     }
 
     @Test
+    void inwardSnapTakesAtMostAQuarterOfThePiece() {
+        // Real case: a 2.46 s line with pauses 0.5 s in from the start and 1.3 s in from the end shrank to 0.61 s.
+        List<ClipPlanValidator.Piece> pieces = List.of(new ClipPlanValidator.Piece("S0024", "S0024", 10_000, 12_460, ""));
+        List<long[]> silences = List.of(new long[] {10_500, 10_600}, new long[] {11_160, 11_200});
+        List<PieceDto> out = ClipProcessor.snapPieces(pieces, silences, 300, 1500, 60_000);
+        assertThat(out).hasSize(1);
+        assertThat(out.get(0).cutStartMs()).isEqualTo(10_500);   // 0.5 s in, within the 615 ms cap (2460 / 4)
+        assertThat(out.get(0).cutEndMs()).isEqualTo(12_460);     // 1.26 s in > cap → keep the ASR time; 1.96 s kept, not 0.61 s
+    }
+
+    @Test
     void promptHasDurationsClaimsAndOffTopic() {
         Claim claim = new Claim(1L, 1L, 1, "缓存要先删再写", "只在单机时", List.of(
                 new EvidenceRange("S0007", "S0008", 18_000, 24_000, ""),
