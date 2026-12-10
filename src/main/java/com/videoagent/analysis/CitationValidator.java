@@ -158,7 +158,7 @@ public class CitationValidator {
     }
 
     /** "S12", "s0012", " S0012 " → "S0012". Anything else → null. */
-    static String normalize(String raw) {
+    public static String normalize(String raw) {
         if (raw == null) return null;
         Matcher m = KEY.matcher(raw.trim());
         if (!m.matches()) return null;

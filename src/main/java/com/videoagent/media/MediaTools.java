@@ -4,6 +4,7 @@ import com.videoagent.AppProperties;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -52,6 +53,86 @@ public class MediaTools {
         run(List.of(props.ffmpegPath(), "-y", "-v", "error", "-ss", String.format("%.3f", timeMs / 1000.0),
                 "-i", video.toString(), "-frames:v", "1", "-vf", "scale=768:-2", "-q:v", "4",
                 jpgOut.toString()), 60);
+    }
+
+    /** True if the file has at least one audio stream (a screen recording without sound has none). */
+    public boolean hasAudio(Path video) throws IOException {
+        String out = run(List.of(props.ffprobePath(), "-v", "error", "-select_streams", "a",
+                "-show_entries", "stream=index", "-of", "csv=p=0", video.toString()), 60);
+        return !out.isBlank();
+    }
+
+    /**
+     * M4: the quiet parts of the audio as [startMs, endMs] pairs, from ffmpeg's silencedetect filter.
+     * One pass over the audio only (-vn), so it is fast even for long videos.
+     */
+    public List<long[]> detectSilences(Path video, String noise, double minSeconds) throws IOException {
+        String out = run(List.of(props.ffmpegPath(), "-hide_banner", "-nostats", "-i", video.toString(), "-vn",
+                "-af", "silencedetect=noise=" + noise + ":d=" + minSeconds, "-f", "null", "-"), 30 * 60);
+        return parseSilences(out, probeDurationMs(video));
+    }
+
+    /** Parses "silence_start: 1.23" / "silence_end: 2.5 | silence_duration: ..." lines. */
+    static List<long[]> parseSilences(String ffmpegOutput, Long durationMs) {
+        List<long[]> result = new ArrayList<>();
+        Long start = null;
+        for (String line : ffmpegOutput.split("\n")) {
+            int i = line.indexOf("silence_start:");
+            int j = line.indexOf("silence_end:");
+            if (i >= 0) {
+                start = seconds(line.substring(i + "silence_start:".length()));
+            } else if (j >= 0 && start != null) {
+                String rest = line.substring(j + "silence_end:".length());
+                int bar = rest.indexOf('|');
+                result.add(new long[] {Math.max(0, start), seconds(bar >= 0 ? rest.substring(0, bar) : rest)});
+                start = null;
+            }
+        }
+        // Silence that runs to the end of the file has a start but no end line.
+        if (start != null && durationMs != null) result.add(new long[] {Math.max(0, start), durationMs});
+        return result;
+    }
+
+    private static long seconds(String text) {
+        return Math.round(Double.parseDouble(text.strip()) * 1000);
+    }
+
+    /**
+     * M4: cuts the given [startMs, endMs] pieces out of the video and joins them in order, re-encoding once
+     * (H.264 + AAC). Re-encoding is slower than stream copy but cuts exactly where we ask; stream copy can
+     * only cut on keyframes, which can be seconds away.
+     */
+    public void renderClip(Path video, List<long[]> pieces, boolean withAudio, Path mp4Out) throws IOException {
+        List<String> cmd = new ArrayList<>(List.of(props.ffmpegPath(), "-y", "-v", "error", "-i", video.toString(),
+                "-filter_complex", concatFilter(pieces, withAudio), "-map", "[outv]"));
+        if (withAudio) cmd.addAll(List.of("-map", "[outa]", "-c:a", "aac", "-b:a", "128k"));
+        cmd.addAll(List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-movflags", "+faststart", mp4Out.toString()));
+        run(cmd, 60 * 60);
+    }
+
+    /**
+     * For two pieces with audio:
+     * [0:v]trim=start=1.000:end=4.500,setpts=PTS-STARTPTS[v0];[0:a]atrim=...,asetpts=PTS-STARTPTS[a0];...
+     * [v0][a0][v1][a1]concat=n=2:v=1:a=1[outv][outa]
+     * setpts resets each piece's clock to 0 so concat can put them back to back.
+     */
+    static String concatFilter(List<long[]> pieces, boolean withAudio) {
+        StringBuilder sb = new StringBuilder();
+        StringBuilder inputs = new StringBuilder();
+        for (int k = 0; k < pieces.size(); k++) {
+            String range = String.format(java.util.Locale.ROOT, "start=%.3f:end=%.3f",
+                    pieces.get(k)[0] / 1000.0, pieces.get(k)[1] / 1000.0);
+            sb.append("[0:v]trim=").append(range).append(",setpts=PTS-STARTPTS[v").append(k).append("];");
+            inputs.append("[v").append(k).append(']');
+            if (withAudio) {
+                sb.append("[0:a]atrim=").append(range).append(",asetpts=PTS-STARTPTS[a").append(k).append("];");
+                inputs.append("[a").append(k).append(']');
+            }
+        }
+        sb.append(inputs).append("concat=n=").append(pieces.size()).append(":v=1:a=").append(withAudio ? 1 : 0)
+                .append("[outv]").append(withAudio ? "[outa]" : "");
+        return sb.toString();
     }
 
     private String run(List<String> command, int timeoutSeconds) throws IOException {

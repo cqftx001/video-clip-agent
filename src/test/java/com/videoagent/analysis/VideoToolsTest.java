@@ -20,7 +20,7 @@ class VideoToolsTest {
     Path tmp;
 
     private static final AppProperties PROPS = new AppProperties("unused", "ffmpeg", "ffprobe", null, null, null,
-            new AppProperties.Agent("fake-vl", 2, 3, 2));
+            new AppProperties.Agent("fake-vl", 2, 3, 2), null);
 
     /** 6 segments of 1 s each: S0001 = 0–1 s … S0006 = 5–6 s. */
     private static List<TranscriptSegment> segments() {
