@@ -23,6 +23,8 @@ class ClipProcessorTest {
         assertThat(out.get(0).cutEndMs()).isEqualTo(9100);    // moved forward into the pause
         assertThat(out.get(1).cutEndMs()).isEqualTo(14_000);  // clamped to the video length
         assertThat(out.get(1).clipStartMs()).isEqualTo(6300); // after the first piece (9100 - 2800)
+        assertThat(out.get(0).startInPause()).isTrue();
+        assertThat(out.get(1).startInPause()).isFalse();      // no pause near 12 s → flagged on the page
     }
 
     @Test

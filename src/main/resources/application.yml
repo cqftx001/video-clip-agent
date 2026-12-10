@@ -76,8 +76,9 @@ app:
   clip:
     # M4: a plan may be up to 10% longer than the target before the model is asked to cut more (once).
     allowed-over-percent: 10
-    # Cut points move to the nearest pause within this window, so no word is cut in half.
-    snap-window-ms: 500
+    # Cut points move into a pause within this window (outward first), so no word is cut in half.
+    # Real test: ASR sentence times were off by up to 1.4 s, so 0.5 s was too small.
+    snap-window-ms: 1500
     # ffmpeg silencedetect: quieter than this for at least this long counts as a pause.
     silence-noise: -30dB
     silence-min-seconds: 0.2

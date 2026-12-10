@@ -13,8 +13,10 @@ public record ClipDto(Long id, Long videoId, Long analysisId, AnalysisStatus sta
     /**
      * One kept piece. startMs/endMs = sentence times from the transcript; cutStartMs/cutEndMs = where the
      * cut really is after moving into a pause; clipStartMs = where the piece starts inside the clip.
+     * startInPause / endInPause = false means no pause was found near that cut, so it may cut a word
+     * (shown as a warning on the page).
      */
     public record PieceDto(String from, String to, long startMs, long endMs, long cutStartMs, long cutEndMs,
-                           long clipStartMs, String reason) {
+                           long clipStartMs, String reason, boolean startInPause, boolean endInPause) {
     }
 }

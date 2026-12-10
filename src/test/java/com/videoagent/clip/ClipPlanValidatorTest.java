@@ -65,6 +65,27 @@ class ClipPlanValidatorTest {
     }
 
     @Test
+    void piecesGrowToWholeSentences() {
+        // S0002 ends with "，" (a question whose answer is S0003); S0005 ends with "，" too.
+        List<TranscriptSegment> segs = List.of(
+                new TranscriptSegment(1L, 1, 0, 3000, "开场。"),
+                new TranscriptSegment(1L, 2, 3000, 6000, "如果删除缓存失败怎么办，"),
+                new TranscriptSegment(1L, 3, 6000, 9000, "可以延迟双删。"),
+                new TranscriptSegment(1L, 4, 9000, 12000, "就是更新数据库之后，"),
+                new TranscriptSegment(1L, 5, 12000, 15000, "先删一次缓存，"),
+                new TranscriptSegment(1L, 6, 15000, 18000, "过一会再删一次。"));
+        var r = ClipPlanValidator.validate(new ClipDraft(List.of(
+                new PieceDraft("S0002", "S0002", "问题"),
+                new PieceDraft("S0005", "S0005", "做法"))), segs, 60_000, 10);
+        // S0002 → S0002-S0003 (answer added); S0005 → S0004-S0006 (start and end grown); they touch → merged
+        assertThat(r.pieces()).singleElement().satisfies(p -> {
+            assertThat(p.fromKey()).isEqualTo("S0002");
+            assertThat(p.toKey()).isEqualTo("S0006");
+        });
+        assertThat(ClipPlanValidator.endsMidSentence("没有标点的字幕")).isFalse();
+    }
+
+    @Test
     void emptyPlanIsAProblem() {
         assertThat(ClipPlanValidator.validate(new ClipDraft(null), segments(), 10_000, 10).problems())
                 .containsExactly("没有任何有效片段");

@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
  * Background clip job. Steps:
  *  1. plan   – the LLM picks whole-sentence ranges (IDs only), using the transcript + claims + off-topic parts;
  *  2. check  – ClipPlanValidator checks IDs and total duration in code; if over target, send it back once;
- *  3. snap   – move every cut into the nearest pause (ffmpeg silencedetect), so no word is cut in half;
+ *  3. snap   – move every cut into a pause (ffmpeg silencedetect), outward first, so no word is cut in half;
  *  4. render – one ffmpeg call: trim each piece, concat them, re-encode;
  *  5. subs   – shift the kept sentences to the new timeline and write .srt / .vtt.
  */
@@ -146,10 +146,11 @@ public class ClipProcessor {
         long previousEnd = 0;
         long clipTime = 0;
         for (ClipPlanValidator.Piece p : pieces) {
-            long start = Math.max(previousEnd, Math.max(0, CutSnapper.snap(p.startMs(), silences, windowMs)));
-            long end = Math.min(durationMs, CutSnapper.snap(p.endMs(), silences, windowMs));
+            long start = Math.max(previousEnd, Math.max(0, CutSnapper.snap(p.startMs(), silences, windowMs, true)));
+            long end = Math.min(durationMs, CutSnapper.snap(p.endMs(), silences, windowMs, false));
             if (end - start < MIN_PIECE_MS) continue;
-            out.add(new PieceDto(p.fromKey(), p.toKey(), p.startMs(), p.endMs(), start, end, clipTime, p.reason()));
+            out.add(new PieceDto(p.fromKey(), p.toKey(), p.startMs(), p.endMs(), start, end, clipTime, p.reason(),
+                    CutSnapper.inPause(start, silences), CutSnapper.inPause(end, silences)));
             clipTime += end - start;
             previousEnd = end;
         }

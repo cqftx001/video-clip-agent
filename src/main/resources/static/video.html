@@ -329,7 +329,9 @@ function renderClip(c, clips) {
       <h4>保留的片段（点击在原片中定位）</h4>
       <ol class="pieces">${c.pieces.map(p => `
         <li>${chip({ from: p.from, to: p.to, startMs: p.cutStartMs, endMs: p.cutEndMs })}
-          <span class="muted">→ 成片 ${formatMs(p.clipStartMs)} · ${escapeHtml(p.reason || '')}</span></li>`).join('')}</ol>`;
+          <span class="muted">→ 成片 ${formatMs(p.clipStartMs)} · ${escapeHtml(p.reason || '')}</span>
+          ${p.startInPause && p.endInPause ? '' : `<span class="error" title="附近没找到停顿，按转写时间切，可能切到半个字">
+            ⚠ ${[p.startInPause ? '' : '开头', p.endInPause ? '' : '结尾'].filter(Boolean).join('、')}不在停顿里</span>`}</li>`).join('')}</ol>`;
   }
   clipEl.innerHTML = form + picker + body;
   document.getElementById('clipStart').addEventListener('click', startClip);
