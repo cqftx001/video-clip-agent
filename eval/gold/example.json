@@ -1,0 +1,14 @@
+{
+  "videoId": 39,
+  "split": "dev",
+  "targetSeconds": 60,
+  "note": "示例：合成语音“缓存一致性”。split = dev（调参时可以看）或 holdout（最后只跑一次）。",
+  "claims": [
+    { "text": "先更新缓存再更新数据库会产生脏数据", "segments": ["S0002", "S0003"] },
+    { "text": "先删缓存再更新数据库在并发下会不一致", "segments": ["S0004"] },
+    { "text": "主流做法是旁路缓存：先更新数据库再删缓存", "segments": ["S0005"], "core": true },
+    { "text": "删缓存失败可以用消息队列或订阅 binlog 重试", "segments": ["S0005", "S0006"] },
+    { "text": "延迟双删 + 过期时间兜底", "segments": ["S0007", "S0008"] }
+  ],
+  "offTopic": []
+}
