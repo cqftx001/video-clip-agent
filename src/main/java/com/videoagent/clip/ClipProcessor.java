@@ -188,11 +188,16 @@ public class ClipProcessor {
             }
             sb.append('\n');
         }
-        sb.append("逐字稿：\n");
-        for (TranscriptSegment s : segments) {
-            sb.append(s.getSegKey()).append(" [").append(clock(s.getStartMs())).append(' ')
-                    .append(String.format(java.util.Locale.ROOT, "%.1fs", (s.getEndMs() - s.getStartMs()) / 1000.0))
-                    .append("] ").append(s.getText()).append('\n');
+        sb.append("逐字稿（每行一个完整句子单元）：\n");
+        for (int[] u : ClipPlanValidator.units(segments)) {
+            TranscriptSegment first = segments.get(u[0]);
+            TranscriptSegment last = segments.get(u[1]);
+            sb.append(u[0] == u[1] ? first.getSegKey() : first.getSegKey() + "-" + last.getSegKey())
+                    .append(" [").append(clock(first.getStartMs())).append(' ')
+                    .append(String.format(java.util.Locale.ROOT, "%.1fs", (last.getEndMs() - first.getStartMs()) / 1000.0))
+                    .append("] ");
+            for (int k = u[0]; k <= u[1]; k++) sb.append(segments.get(k).getText());
+            sb.append('\n');
         }
         return sb.toString();
     }

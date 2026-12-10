@@ -57,7 +57,8 @@ class ClipPlanValidatorTest {
         // 4 sentences = 12 s; target 10 s + 10% = 11 s → too long
         var r = ClipPlanValidator.validate(new ClipDraft(List.of(new PieceDraft("S0001", "S0004", ""))),
                 segments(), 10_000, 10);
-        assertThat(r.problems()).singleElement().asString().contains("12.0 秒").contains("10 秒");
+        assertThat(r.problems()).singleElement().asString().contains("12.0 秒").contains("10 秒")
+                .contains("至少 2.0 秒").contains("S0001-S0004 12.0秒");
         // 11 s is still inside the 10% margin
         var ok = ClipPlanValidator.validate(new ClipDraft(List.of(new PieceDraft("S0001", "S0003", ""))),
                 segments(), 10_000, 10);

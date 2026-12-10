@@ -51,8 +51,10 @@ public final class ClipPlanValidator {
                 continue;
             }
             if (to.getSeq() < from.getSeq()) { TranscriptSegment t = from; from = to; to = t; }
-            from = segments.get(sentenceStart(segments, indexOf.get(from.getSegKey())));
-            to = segments.get(sentenceEnd(segments, indexOf.get(to.getSegKey())));
+            int[] unitOf = unitIndex(segments);
+            List<int[]> units = units(segments);
+            from = segments.get(units.get(unitOf[indexOf.get(from.getSegKey())])[0]);
+            to = segments.get(units.get(unitOf[indexOf.get(to.getSegKey())])[1]);
             pieces.add(new Piece(from.getSegKey(), to.getSegKey(), from.getStartMs(), to.getEndMs(),
                     p.reason() == null ? "" : p.reason().strip()));
         }
@@ -74,30 +76,48 @@ public final class ClipPlanValidator {
         if (merged.isEmpty()) problems.add("没有任何有效片段");
         long limit = targetMs + targetMs * allowedOverPercent / 100;
         if (total > limit) {
-            problems.add(String.format("总时长 %.1f 秒，超过目标 %.0f 秒，请删掉次要的片段", total / 1000.0, targetMs / 1000.0));
+            StringBuilder list = new StringBuilder();
+            for (Piece p : merged) {
+                list.append(String.format(java.util.Locale.ROOT, "%s-%s %.1f秒；", p.fromKey(), p.toKey(), p.durationMs() / 1000.0));
+            }
+            problems.add(String.format(java.util.Locale.ROOT,
+                    "总时长 %.1f 秒，超过目标 %.0f 秒，需要再删掉至少 %.1f 秒。当前片段（已补成整句）：%s请整段删掉次要的片段",
+                    total / 1000.0, targetMs / 1000.0, (total - targetMs) / 1000.0, list));
         }
         return new Result(merged, total, problems);
     }
 
     /**
-     * The splitter also cuts long sentences at "，" / "；", so a piece could start or end mid-sentence
-     * (real test: a question ending in "，" kept, its answer dropped). Grow the piece to whole sentences:
-     * while the previous segment ends with clause punctuation, start earlier; while this one does, end later.
-     * Segments with no punctuation at all (hand-made SRT) count as complete. At most MAX_GROW steps each way.
+     * The splitter also cuts long sentences at "，" / "；", so one sentence can be several segments
+     * (real test: a question ending in "，" was kept and its answer dropped). A "unit" = segments up to and
+     * including the next one that ends a sentence (at most MAX_UNIT segments). The model is shown units,
+     * and any piece is grown to whole units, so a clip never starts or ends mid-sentence.
+     * Segments with no punctuation at all (hand-made SRT) count as complete, so each is its own unit.
+     * Returns [firstIndex, lastIndex] pairs in order.
      */
-    static int sentenceStart(List<TranscriptSegment> segments, int index) {
-        int i = index;
-        while (i > 0 && index - i < MAX_GROW && endsMidSentence(segments.get(i - 1).getText())) i--;
-        return i;
+    public static List<int[]> units(List<TranscriptSegment> segments) {
+        List<int[]> units = new ArrayList<>();
+        int i = 0;
+        while (i < segments.size()) {
+            int j = i;
+            while (j < segments.size() - 1 && j - i + 1 < MAX_UNIT && endsMidSentence(segments.get(j).getText())) j++;
+            units.add(new int[] {i, j});
+            i = j + 1;
+        }
+        return units;
     }
 
-    static int sentenceEnd(List<TranscriptSegment> segments, int index) {
-        int i = index;
-        while (i < segments.size() - 1 && i - index < MAX_GROW && endsMidSentence(segments.get(i).getText())) i++;
-        return i;
+    /** For each segment index, the number of the unit it belongs to. */
+    static int[] unitIndex(List<TranscriptSegment> segments) {
+        int[] unitOf = new int[segments.size()];
+        List<int[]> units = units(segments);
+        for (int u = 0; u < units.size(); u++) {
+            for (int k = units.get(u)[0]; k <= units.get(u)[1]; k++) unitOf[k] = u;
+        }
+        return unitOf;
     }
 
-    static final int MAX_GROW = 3;
+    static final int MAX_UNIT = 4;
 
     static boolean endsMidSentence(String text) {
         String t = text == null ? "" : text.strip();

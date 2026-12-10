@@ -50,4 +50,15 @@ class ClipProcessorTest {
                 .contains("S0001 片头 打招呼")
                 .contains("S0002 [00:03 3.0s] 句子2");
     }
+
+    @Test
+    void promptShowsWholeSentenceUnitsWithTheirLength() {
+        List<com.videoagent.transcript.TranscriptSegment> segs = List.of(
+                new com.videoagent.transcript.TranscriptSegment(1L, 1, 0, 3000, "如果删除缓存失败怎么办，"),
+                new com.videoagent.transcript.TranscriptSegment(1L, 2, 3000, 7500, "可以延迟双删。"),
+                new com.videoagent.transcript.TranscriptSegment(1L, 3, 7500, 9000, "好。"));
+        String p = ClipProcessor.buildPrompt("t", segs, List.of(), List.of(), 60_000, "");
+        assertThat(p).contains("S0001-S0002 [00:00 7.5s] 如果删除缓存失败怎么办，可以延迟双删。\n")
+                .contains("S0003 [00:07 1.5s] 好。");
+    }
 }
