@@ -134,18 +134,24 @@ public class ClipProcessor {
         }
     }
 
-    /** VAD pauses when the tool is configured (ignores background music), otherwise ffmpeg silencedetect. */
+    /**
+     * Pauses from ffmpeg silencedetect, plus VAD pauses when the tool is configured. Both, not one or the other:
+     * VAD finds pauses under background music, but it pads speech and merged a 0.23 s pause in clean speech that
+     * silencedetect found (real retest: a clip that had 2/2 cuts in pauses dropped to 0/2 with VAD alone).
+     */
     private List<long[]> findPauses(Path source) throws java.io.IOException {
+        List<long[]> pauses = new ArrayList<>(
+                mediaTools.detectSilences(source, settings.silenceNoise(), settings.silenceMinSeconds()));
         String cmd = settings.vadCommand();
         String model = settings.vadModel();
         if (cmd != null && !cmd.isBlank() && model != null && Files.exists(Path.of(model))) {
             try {
-                return mediaTools.detectPausesByVad(source, cmd, model, settings.silenceMinSeconds());
+                pauses.addAll(mediaTools.detectPausesByVad(source, cmd, model, settings.silenceMinSeconds()));
             } catch (Exception e) {
-                log.warn("VAD failed ({}), falling back to silencedetect", e.getMessage());
+                log.warn("VAD failed ({}), using silencedetect only", e.getMessage());
             }
         }
-        return mediaTools.detectSilences(source, settings.silenceNoise(), settings.silenceMinSeconds());
+        return pauses;
     }
 
     /**
