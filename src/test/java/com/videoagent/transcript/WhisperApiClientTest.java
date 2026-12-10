@@ -33,4 +33,12 @@ class WhisperApiClientTest {
         assertThat(WhisperApiClient.buildPrompt("以下是普通话。", " Canal, binlog ")).isEqualTo("以下是普通话。 本段会提到：Canal, binlog。");
         assertThat(WhisperApiClient.buildPrompt("以下是普通话。", "")).isEqualTo("以下是普通话。");
     }
+
+    @org.junit.jupiter.api.Test
+    void languageOfTheVideoWinsAndAutoSendsNothing() {
+        org.assertj.core.api.Assertions.assertThat(WhisperApiClient.effectiveLanguage(null, "zh")).isEqualTo("zh");
+        org.assertj.core.api.Assertions.assertThat(WhisperApiClient.effectiveLanguage("en", "zh")).isEqualTo("en");
+        org.assertj.core.api.Assertions.assertThat(WhisperApiClient.effectiveLanguage("auto", "zh")).isNull();
+        org.assertj.core.api.Assertions.assertThat(WhisperApiClient.effectiveLanguage(null, "")).isNull();
+    }
 }

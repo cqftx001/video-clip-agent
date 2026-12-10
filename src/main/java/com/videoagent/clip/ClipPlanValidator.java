@@ -81,7 +81,10 @@ public final class ClipPlanValidator {
                 cited |= claimKeys.contains(segments.get(k).getSegKey());
                 offTopic |= offTopicKeys.contains(segments.get(k).getSegKey());
             }
-            if (cited && score[u] < 3) {
+            long unitMs = segments.get(units.get(u)[1]).getEndMs() - segments.get(units.get(u)[0]).getStartMs();
+            // Only lines of at least MIN_FLOOR_MS get the claim floor: in a real test, 0.7 s and 0.9 s
+            // fragments ("这些话", "28了？") inside an evidence range were pulled in and chopped the clip.
+            if (cited && score[u] < 3 && unitMs >= MIN_FLOOR_MS) {
                 score[u] = 3;
                 reason[u] = "[3] 观点证据" + (reason[u] == null ? "" : "；" + reason[u]);
             } else if (score[u] == 0 && !offTopic && !picks.isEmpty()) {
@@ -132,6 +135,8 @@ public final class ClipPlanValidator {
      * 30 s core conclusion).
      */
     static final int[] WEIGHT = {0, 1, 4, 16};
+
+    static final long MIN_FLOOR_MS = 1500;
 
     /**
      * 0/1 knapsack, durations in 0.1 s (rounded up, so the result never exceeds the target).

@@ -25,7 +25,12 @@ public record AppProperties(String storageDir, String ffmpegPath, String ffprobe
     public record Agent(String visionModel, int maxFrameCalls, int framesPerCall, int maxContextCalls) {
     }
 
-    /** M4 clipping. A cut may move this far outside / inside its piece to land in a pause. */
-    public record Clip(long snapOutwardMs, long snapInwardMs, String silenceNoise, double silenceMinSeconds) {
+    /**
+     * M4 clipping. A cut may move this far outside / inside its piece to land in a pause.
+     * vadCommand + vadModel: if both are set and exist, pauses come from the VAD (works under background
+     * music); otherwise from ffmpeg silencedetect (silenceNoise / silenceMinSeconds).
+     */
+    public record Clip(long snapOutwardMs, long snapInwardMs, String silenceNoise, double silenceMinSeconds,
+                       String vadCommand, String vadModel) {
     }
 }

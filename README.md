@@ -40,12 +40,16 @@ brew install whisper-cpp
 #   ggml-large-v3-turbo.bin  (~1.6GB)  https://huggingface.co/ggerganov/whisper.cpp
 #   ggml-silero-v5.1.2.bin   (~1MB, VAD) https://huggingface.co/ggml-org/whisper-vad
 whisper-server -m data/models/ggml-large-v3-turbo.bin --host 127.0.0.1 --port 9000 \
-  --inference-path /v1/audio/transcriptions -l zh --convert \
+  --inference-path /v1/audio/transcriptions -l auto --convert \
   --vad --vad-model data/models/ggml-silero-v5.1.2.bin
 
 export ASR_BASE_URL=http://127.0.0.1:9000/v1 ASR_API_KEY=local ASR_MODEL=large-v3-turbo
 export ASR_HOTWORDS="Redis, Canal, binlog"   # 可选：视频里会出现的专有名词，减少同音错字
+# 精剪找停顿：用同一个 silero 模型做 VAD（有背景音乐也能找到人声之间的停顿）
+export VAD_COMMAND=whisper-vad-speech-segments VAD_MODEL=data/models/ggml-silero-v5.1.2.bin
 ```
+
+**语言**：上传时选“中文 / 英文 / 自动识别”，默认中文。程序每次请求都带上语言，所以 whisper-server 用 `-l auto` 启动，选“自动识别”时才由模型自己判断（实测：英文演讲被强制按中文转写，前后两分钟全是重复的乱码；中文提示词也只在中文时才发）。
 
 **一定要开 VAD**：实测在 30 秒纯音乐片头上，Whisper 以很高的置信度“听出”了“请不吝点赞 订阅 转发 打赏支持明镜与点点栏目”，置信度阈值拦不住；开 VAD 后纯音乐段不送去转写，幻听消失，时间轴仍是原视频的。不支持 VAD 的服务（如 OpenAI whisper-1）由 `SegmentCleaner` 里的已知幻听短语黑名单兜底。
 
@@ -171,12 +175,12 @@ Spring AI 负责工具循环：模型要调工具 → 执行 Java 方法 → 结
 
 1. **整句单元**：断句器在长句的“，”处也会切，所以先把句段合成“完整句子单元”（到下一个句末标点为止，最多 4 段）；以“这个/就是/所以/但是…”开头、靠上一句才能听懂的句子，和上一句并成一个单元（实测成片开头是“这个方案的问题是…”，却没有说是哪个方案）。给模型看的逐字稿每行就是一个单元：`S0005-S0007 [01:09 30.0s] 原文`，时长是整句的时长。
 2. **打分（模型 + 分析结果）**：同时给最近一次分析的核心观点和证据 ID、非核心片段、目标秒数和用户要求。模型只返回 `[{unit, score, reason}]`（3 必须保留 / 2 重要 / 1 可有可无），**不算时长**。然后程序再定两条规则：
-   - **被核心观点引用为证据的句子至少 3 分**。实测里 prompt 写明“核心结论必须 3 分”，qwen-plus 还是给全片的结论只打了 2 分；而 M2 分析已经把它引用为证据，而且引用是程序校验过的，比模型这一次的打分稳定。
+   - **被核心观点引用为证据的句子至少 3 分**（短于 1.5 秒的碎句除外：实测“这些话”“28了？”这种 0.7 秒的碎片被保底带进来，30 秒的精剪被切成 5 段）。实测里 prompt 写明“核心结论必须 3 分”，qwen-plus 还是给全片的结论只打了 2 分；而 M2 分析已经把它引用为证据，而且引用是程序校验过的，比模型这一次的打分稳定。
    - 非核心片段（片头、广告…）一律不选；其余没打分的句子算 1 分，时间有富余时用来补足。
 3. **挑选（代码，`ClipPlanValidator`）**：ID 必须存在（写 `S0005-S0007`、`S0006`、`s5` 都能认到那一行）；对打了分的行做 **0/1 背包**：时长不超过目标的前提下，让“重要秒数”最多（3 分每秒算 16，2 分算 4，1 分算 1）。实测用“分数直接相加”时，两条 2 分的短句挤掉了 30 秒的核心结论，所以按秒加权。分数写进每段的理由（`[3] 核心结论`），日志里也打印模型的原始打分；按视频顺序排好，相邻的行合成一段。用不到目标 80% 时页面给提示。
 4. **对齐停顿**：
    - 转写的句子时间是估计值（实测偏 0.6–1.4 秒）。用 `ffmpeg silencedetect` 找出静音区间：切点已在停顿里就不动；否则挪到最近的停顿边缘，但**往片段外最多 0.3 秒、往片段里最多 1.5 秒**；都没有就按转写时间切，页面对这段标 ⚠。往外不能多挪：实测开头往前挪 1.4 秒，把上一句的尾巴“而且会一直被读到”带进了成片。
-   - 已知局限：背景噪音大的录屏几乎检测不到停顿（实测 24 秒只找到 3 段），这类素材基本按转写时间切。更好的办法是用 VAD 的人声区间代替音量阈值，留作后续。
+   - 停顿从哪来：配置了 `VAD_COMMAND` / `VAD_MODEL` 时用 silero VAD 找“人声之间的空隙”，否则用 ffmpeg silencedetect（按音量）。实测抖音脱口秀全程有背景音乐：silencedetect 147 秒只找到 2 处停顿，按平均音量调相对阈值还是 2 处，VAD 找到 15 处，不到 1 秒跑完。
 5. **渲染（`MediaTools.renderClip`）**：一条 ffmpeg 命令，`trim/atrim` 截出每段、`setpts` 把每段时钟归零、`concat` 首尾相接，重新编码 H.264 + AAC。
 6. **新字幕（`ClipTimeline`）**：成片里第 k 段的时间 = 前 k-1 段时长之和 + 段内偏移。把保留的句子换算到新时间轴，写 `.srt`（下载）和 `.vtt`（网页 `<track>` 直接显示）。
 

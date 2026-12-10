@@ -33,4 +33,22 @@ class MediaToolsTest {
         assertThat(MediaTools.concatFilter(pieces.subList(0, 1), false)).isEqualTo(
                 "[0:v]trim=start=1.000:end=4.500,setpts=PTS-STARTPTS[v0];[v0]concat=n=1:v=1:a=0[outv]");
     }
+
+    @Test
+    void vadSpeechSegmentsBecomePauses() {
+        String out = """
+                Detected 3 speech segments:
+                Speech segment 0: start = 50.00, end = 1258.00
+                Speech segment 1: start = 1290.00, end = 2857.00
+                Speech segment 2: start = 2900.00, end = 3400.00
+                """;
+        List<long[]> speech = MediaTools.parseSpeechSegments(out);
+        assertThat(speech.get(0)).containsExactly(500, 12_580); // 10 ms units
+        List<long[]> pauses = MediaTools.pausesBetween(speech, 36_000L, 200);
+        // 0–0.5 s, 12.58–12.9 s, 28.57–29.0 s, 34–36 s are all ≥ 0.2 s
+        assertThat(pauses).hasSize(4);
+        assertThat(pauses.get(1)).containsExactly(12_580, 12_900);
+        assertThat(pauses.get(3)).containsExactly(34_000, 36_000);
+        assertThat(MediaTools.pausesBetween(speech, 36_000L, 400)).hasSize(3); // the 0.32 s gap is too short
+    }
 }
