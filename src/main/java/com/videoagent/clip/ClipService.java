@@ -93,7 +93,7 @@ public class ClipService {
         String base = "/api/videos/" + j.getVideoId() + "/clips/" + j.getId();
         boolean done = j.getStatus() == AnalysisStatus.DONE;
         return new ClipDto(j.getId(), j.getVideoId(), j.getAnalysisId(), j.getStatus(), j.getGoal(), j.getTargetMs(),
-                j.getTotalMs(), pieces, j.getRevisions(), j.getWarning(), j.getErrorMessage(), j.getLlmMillis(),
+                j.getTotalMs(), pieces, j.getWarning(), j.getErrorMessage(), j.getLlmMillis(),
                 j.getRenderMillis(), done ? base + "/video" : null, done ? base + "/subtitles.vtt" : null,
                 done ? base + "/subtitles.srt" : null, j.getCreatedAt(), j.getFinishedAt());
     }

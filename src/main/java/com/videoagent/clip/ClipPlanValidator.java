@@ -1,22 +1,22 @@
 package com.videoagent.clip;
 
 import com.videoagent.analysis.CitationValidator;
-import com.videoagent.clip.ClipDraft.PieceDraft;
 import com.videoagent.transcript.TranscriptSegment;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Checks a clip plan with plain code, like CitationValidator does for citations:
- *  - every ID must exist in this video's transcript (unknown ones are dropped and reported),
- *  - a range written backwards is swapped,
- *  - pieces are put back in video order and overlapping / touching pieces are merged
- *    (the output keeps the speaker's order; nothing is played twice),
- *  - the total duration is computed here, not trusted from the model.
- * The problems are returned as text so they can be sent back to the model for one revision.
+ * Turns the model's scores into a clip plan with plain code:
+ *  1. map each pick to a whole-sentence unit (unknown IDs are dropped and reported);
+ *  2. 0/1 knapsack over the scored units: highest total score whose duration fits the target,
+ *     ties broken by the longer total (so the clip uses the time it is given);
+ *  3. keep the chosen units in video order and merge neighbours into pieces.
+ * The model never adds durations; the program never judges importance.
  */
 public final class ClipPlanValidator {
 
@@ -30,75 +30,108 @@ public final class ClipPlanValidator {
     public record Result(List<Piece> pieces, long totalMs, List<String> problems) {
     }
 
-    public static Result validate(ClipDraft draft, List<TranscriptSegment> segments, long targetMs, int allowedOverPercent) {
-        Map<String, TranscriptSegment> byKey = new LinkedHashMap<>();
-        Map<String, Integer> indexOf = new LinkedHashMap<>();
-        for (TranscriptSegment s : segments) {
-            byKey.put(s.getSegKey(), s);
-            indexOf.put(s.getSegKey(), indexOf.size());
-        }
+    /** A unit with its score after mapping the model's picks. */
+    record Scored(int first, int last, long durationMs, int score, String reason) {
+    }
+
+    public static Result validate(ClipDraft draft, List<TranscriptSegment> segments, long targetMs) {
+        Map<String, Integer> indexOf = new HashMap<>();
+        for (int i = 0; i < segments.size(); i++) indexOf.put(segments.get(i).getSegKey(), i);
+        List<int[]> units = units(segments);
+        int[] unitOf = unitIndex(segments);
 
         List<String> problems = new ArrayList<>();
-        List<Piece> pieces = new ArrayList<>();
-        List<PieceDraft> drafts = draft == null || draft.pieces() == null ? List.of() : draft.pieces();
-        for (PieceDraft p : drafts) {
-            // The model sometimes copies a whole line label ("S0005-S0007") into from or to: take the first
-            // ID of "from" and the last ID of "to" (or of "from" when "to" is empty).
-            List<String> fromIds = ids(p.from());
-            List<String> toIds = ids(p.to());
-            if (toIds.isEmpty()) toIds = fromIds;
-            String fk = fromIds.isEmpty() ? null : fromIds.get(0);
-            String tk = toIds.isEmpty() ? null : toIds.get(toIds.size() - 1);
-            TranscriptSegment from = fk == null ? null : byKey.get(fk);
-            TranscriptSegment to = tk == null ? null : byKey.get(tk);
-            if (from == null || to == null) {
-                problems.add(p.from() + "-" + p.to() + "：句段 ID 不存在");
+        int[] score = new int[units.size()];
+        String[] reason = new String[units.size()];
+        List<ClipDraft.Pick> picks = draft == null || draft.picks() == null ? List.of() : draft.picks();
+        for (ClipDraft.Pick p : picks) {
+            // The model may write "S0005-S0007", "S0005" or "s5": the first ID names the line.
+            List<String> ids = ids(p.unit());
+            Integer index = ids.isEmpty() ? null : indexOf.get(ids.get(0));
+            if (index == null) {
+                problems.add(p.unit() + "：句段 ID 不存在");
                 continue;
             }
-            if (to.getSeq() < from.getSeq()) { TranscriptSegment t = from; from = to; to = t; }
-            int[] unitOf = unitIndex(segments);
-            List<int[]> units = units(segments);
-            from = segments.get(units.get(unitOf[indexOf.get(from.getSegKey())])[0]);
-            to = segments.get(units.get(unitOf[indexOf.get(to.getSegKey())])[1]);
-            pieces.add(new Piece(from.getSegKey(), to.getSegKey(), from.getStartMs(), to.getEndMs(),
-                    p.reason() == null ? "" : p.reason().strip()));
+            int u = unitOf[index];
+            int s = Math.max(0, Math.min(3, p.score()));
+            if (s > score[u]) {
+                score[u] = s;
+                reason[u] = p.reason() == null ? "" : p.reason().strip();
+            }
         }
 
-        // Video order, then merge pieces that overlap or touch (S0003-S0005 + S0005-S0007 → S0003-S0007).
-        pieces.sort(Comparator.comparingLong(Piece::startMs));
-        List<Piece> merged = new ArrayList<>();
-        for (Piece p : pieces) {
-            Piece last = merged.isEmpty() ? null : merged.get(merged.size() - 1);
-            if (last != null && p.startMs() <= last.endMs()) {
-                merged.set(merged.size() - 1, new Piece(last.fromKey(), p.endMs() > last.endMs() ? p.toKey() : last.toKey(),
-                        last.startMs(), Math.max(last.endMs(), p.endMs()), join(last.reason(), p.reason())));
+        List<Scored> candidates = new ArrayList<>();
+        for (int u = 0; u < units.size(); u++) {
+            if (score[u] == 0) continue;
+            int[] r = units.get(u);
+            long d = segments.get(r[1]).getEndMs() - segments.get(r[0]).getStartMs();
+            candidates.add(new Scored(r[0], r[1], d, score[u], reason[u]));
+        }
+        List<Scored> chosen = knapsack(candidates, targetMs);
+
+        // Video order is kept by knapsack; merge units that follow each other directly into one piece.
+        List<Piece> pieces = new ArrayList<>();
+        int lastIndex = -2;
+        for (Scored c : chosen) {
+            TranscriptSegment from = segments.get(c.first());
+            TranscriptSegment to = segments.get(c.last());
+            if (c.first() == lastIndex + 1 && !pieces.isEmpty()) {
+                Piece prev = pieces.remove(pieces.size() - 1);
+                pieces.add(new Piece(prev.fromKey(), to.getSegKey(), prev.startMs(), to.getEndMs(), join(prev.reason(), c.reason())));
             } else {
-                merged.add(p);
+                pieces.add(new Piece(from.getSegKey(), to.getSegKey(), from.getStartMs(), to.getEndMs(), c.reason()));
             }
+            lastIndex = c.last();
         }
 
-        long total = merged.stream().mapToLong(Piece::durationMs).sum();
-        if (merged.isEmpty()) problems.add("没有任何有效片段");
-        long limit = targetMs + targetMs * allowedOverPercent / 100;
-        if (total > limit) {
-            StringBuilder list = new StringBuilder();
-            for (Piece p : merged) {
-                list.append(String.format(java.util.Locale.ROOT, "%s-%s %.1f秒；", p.fromKey(), p.toKey(), p.durationMs() / 1000.0));
-            }
-            problems.add(String.format(java.util.Locale.ROOT,
-                    "总时长 %.1f 秒，超过目标 %.0f 秒，需要再删掉至少 %.1f 秒。当前片段（已补成整句）：%s请整段删掉次要的片段",
-                    total / 1000.0, targetMs / 1000.0, (total - targetMs) / 1000.0, list));
+        long total = pieces.stream().mapToLong(Piece::durationMs).sum();
+        if (candidates.isEmpty()) problems.add("模型没有给任何句子打分");
+        else if (pieces.isEmpty()) problems.add("打了分的句子每一句都比目标时长还长");
+        else if (total < targetMs * 8 / 10) {
+            problems.add(String.format(Locale.ROOT, "成片 %.1f 秒，只用了目标的 %d%%（打了分的句子不够或太长）",
+                    total / 1000.0, total * 100 / targetMs));
         }
-        return new Result(merged, total, problems);
+        return new Result(pieces, total, problems);
+    }
+
+    /**
+     * 0/1 knapsack, durations in 0.1 s (rounded up, so the result never exceeds the target).
+     * value = score * 10000 + duration: a higher score always wins; among equal scores, the longer one.
+     * (10000 × 0.1 s = 1000 s is more than any target, so duration can never outweigh one score point.)
+     */
+    static List<Scored> knapsack(List<Scored> items, long targetMs) {
+        int n = items.size();
+        int cap = (int) (targetMs / 100);
+        int[] w = new int[n];
+        long[] v = new long[n];
+        for (int i = 0; i < n; i++) {
+            w[i] = (int) ((items.get(i).durationMs() + 99) / 100);
+            v[i] = items.get(i).score() * 10_000L + w[i];
+        }
+        long[][] best = new long[n + 1][cap + 1];   // best[i][c] = best value using items i.. with capacity c
+        for (int i = n - 1; i >= 0; i--) {
+            for (int c = 0; c <= cap; c++) {
+                best[i][c] = best[i + 1][c];
+                if (w[i] <= c) best[i][c] = Math.max(best[i][c], best[i + 1][c - w[i]] + v[i]);
+            }
+        }
+        List<Scored> kept = new ArrayList<>();
+        int c = cap;
+        for (int i = 0; i < n; i++) {
+            if (w[i] <= c && best[i][c] == best[i + 1][c - w[i]] + v[i]) {
+                kept.add(items.get(i));
+                c -= w[i];
+            }
+        }
+        return kept;
     }
 
     /**
      * The splitter also cuts long sentences at "，" / "；", so one sentence can be several segments
      * (real test: a question ending in "，" was kept and its answer dropped). A "unit" = segments up to and
-     * including the next one that ends a sentence (at most MAX_UNIT segments). The model is shown units,
-     * and any piece is grown to whole units, so a clip never starts or ends mid-sentence.
-     * Segments with no punctuation at all (hand-made SRT) count as complete, so each is its own unit.
-     * Returns [firstIndex, lastIndex] pairs in order.
+     * including the next one that ends a sentence (at most MAX_UNIT segments). The model sees and scores
+     * units, so a clip never starts or ends mid-sentence. Segments with no punctuation at all
+     * (hand-made SRT) count as complete, so each is its own unit. Returns [firstIndex, lastIndex] pairs.
      */
     public static List<int[]> units(List<TranscriptSegment> segments) {
         List<int[]> units = new ArrayList<>();
@@ -124,44 +157,15 @@ public final class ClipPlanValidator {
 
     static final int MAX_UNIT = 4;
 
-    private static final java.util.regex.Pattern ID = java.util.regex.Pattern.compile("[Ss]\\d{1,5}");
+    private static final Pattern ID = Pattern.compile("[Ss]\\d{1,5}");
 
     /** All segment IDs in a string, normalized: "S0005-S0007" → [S0005, S0007]; "s2" → [S0002]. */
     static List<String> ids(String raw) {
         List<String> out = new ArrayList<>();
         if (raw == null) return out;
-        java.util.regex.Matcher m = ID.matcher(raw);
+        Matcher m = ID.matcher(raw);
         while (m.find()) out.add(CitationValidator.normalize(m.group()));
         return out;
-    }
-
-    /**
-     * Last resort when the plan is still too long after the revision: keep the subset of the model's own
-     * pieces whose total is as long as possible but not over the limit (0/1 knapsack, durations in 0.1 s).
-     * Only the model's choices are used, in video order, so nothing it did not pick gets in.
-     */
-    public static List<Piece> fitToLimit(List<Piece> pieces, long limitMs) {
-        int n = pieces.size();
-        int cap = (int) (limitMs / 100);
-        int[] w = new int[n];
-        for (int i = 0; i < n; i++) w[i] = (int) ((pieces.get(i).durationMs() + 99) / 100); // round up: never over
-        // best[i][c] = longest total using pieces i.. with capacity c
-        int[][] best = new int[n + 1][cap + 1];
-        for (int i = n - 1; i >= 0; i--) {
-            for (int c = 0; c <= cap; c++) {
-                best[i][c] = best[i + 1][c];
-                if (w[i] <= c) best[i][c] = Math.max(best[i][c], best[i + 1][c - w[i]] + w[i]);
-            }
-        }
-        List<Piece> kept = new ArrayList<>();
-        int c = cap;
-        for (int i = 0; i < n; i++) {
-            if (w[i] <= c && best[i][c] == best[i + 1][c - w[i]] + w[i]) {
-                kept.add(pieces.get(i));
-                c -= w[i];
-            }
-        }
-        return kept;
     }
 
     static boolean endsMidSentence(String text) {

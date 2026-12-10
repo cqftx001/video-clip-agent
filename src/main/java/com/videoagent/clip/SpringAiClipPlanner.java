@@ -7,18 +7,25 @@ import org.springframework.stereotype.Component;
 @Component
 public class SpringAiClipPlanner implements ClipPlanner {
 
+    /**
+     * The model only scores lines. It does not add up durations (in real tests it got the sum wrong in
+     * 2 of 3 runs); the program picks the best-scoring lines that fit the target.
+     */
     static final String SYSTEM_PROMPT = """
             你是一名中文视频剪辑助手。用户会给你一段视频的逐字稿（每行一个完整句子：句段ID或ID区间 [开始时间 时长] 原文）、
-            之前分析出的核心观点和非核心片段，以及剪辑目标。请挑出要保留的原声片段，拼成一个精简版。
+            之前分析出的核心观点和非核心片段，以及剪辑目标。程序会按你的打分，在目标时长内挑出总分最高的句子拼成精简版。
+
+            请给值得保留的行打分：
+            3 = 必须保留：核心结论、结论的限定条件；
+            2 = 重要：支撑结论的关键理由、对比、例子；
+            1 = 可有可无：补充说明、过渡。
+            没列出的行视为 0 分，不会被保留。片头、广告、闲聊等非核心片段不要列出。
 
             规则：
-            1. 每个片段是连续的若干整行 from..to：from 用某一行的第一个 ID，to 用某一行的最后一个 ID，不能只取半行。
-            2. 片段按视频原来的顺序排列，互不重叠。
-            3. 优先保留核心观点的证据句段，尤其是结论和它的限定条件；跳过非核心片段（片头、广告、闲聊等）。
-            4. 所有片段的时长加起来不能超过目标时长。每行的时长已经写在逐字稿里，请自己加一下，宁可短一点。
-            5. 宁可少选几句，也不要让一个观点只剩半截：选了结论，就把结论那几句选完整。
-            6. reason 写这一段为什么保留，不超过 15 字，例如“核心结论”“例子”“限定条件”。
-            只能使用逐字稿里出现过的句段 ID，不要写时间。
+            1. unit 照抄逐字稿那一行开头的标签，例如 "S0005-S0007" 或 "S0008"。
+            2. 想让观众听懂一个结论，就把它依赖的前提也打上分（例如“问题”和“答案”都要列出）。
+            3. 打分要有区分度：3 分的行加起来最好不超过目标时长。
+            4. reason 写这一行为什么保留，不超过 15 字，例如“核心结论”“例子”“限定条件”。
             """;
 
     private final ChatClient chatClient;
@@ -30,9 +37,8 @@ public class SpringAiClipPlanner implements ClipPlanner {
     }
 
     @Override
-    public ClipDraft plan(String prompt, String feedback) {
-        String user = feedback == null ? prompt : prompt + "\n\n上一版方案的问题（请修改后重新给出完整方案）：\n" + feedback;
-        return chatClient.prompt().system(SYSTEM_PROMPT).user(user).call().entity(ClipDraft.class);
+    public ClipDraft plan(String prompt) {
+        return chatClient.prompt().system(SYSTEM_PROMPT).user(prompt).call().entity(ClipDraft.class);
     }
 
     @Override

@@ -313,14 +313,14 @@ function renderClip(c, clips) {
       `<option value="${x.id}" ${c && x.id === c.id ? 'selected' : ''}>#${x.id} · ${Math.round(x.targetMs / 1000)} 秒 · ${x.status}${x.goal ? ' · ' + escapeHtml(x.goal) : ''}</option>`).join('')}</select>` : '';
   let body;
   if (!c) {
-    body = `<p class="muted">模型从核心观点的证据里挑整句，程序检查总时长、把切点对齐到停顿，再用 ffmpeg 拼接并生成新字幕。建议先跑一次分析，模型会参考核心观点和非核心片段。</p>`;
+    body = `<p class="muted">模型给每句打重要性分，程序在目标时长内挑总分最高的整句、把切点对齐到停顿，再用 ffmpeg 拼接并生成新字幕。建议先跑一次分析，模型会参考核心观点和非核心片段。</p>`;
   } else if (c.status === 'RUNNING') {
-    body = `<p class="muted">正在精剪（选片段 → 检查时长 → 对齐停顿 → ffmpeg 拼接）… 页面会自动刷新。</p>`;
+    body = `<p class="muted">正在精剪（模型打分 → 程序按时长挑句 → 对齐停顿 → ffmpeg 拼接）… 页面会自动刷新。</p>`;
   } else if (c.status === 'FAILED') {
     body = `<p class="error">精剪失败：${escapeHtml(c.errorMessage || '')}</p>`;
   } else {
     body = `<p class="meta muted">成片 ${formatMs(c.totalMs)}（目标 ${Math.round(c.targetMs / 1000)} 秒）· ${c.pieces.length} 段
-        · 模型修改 ${c.revisions} 次 · 选片 ${(c.llmMillis / 1000).toFixed(1)} 秒 · 渲染 ${(c.renderMillis / 1000).toFixed(1)} 秒
+        · 选片 ${(c.llmMillis / 1000).toFixed(1)} 秒 · 渲染 ${(c.renderMillis / 1000).toFixed(1)} 秒
         ${c.analysisId ? ` · 参考分析 #${c.analysisId}` : ' · 没有参考分析'}</p>
       ${c.warning ? `<p class="error">${escapeHtml(c.warning)}</p>` : ''}
       <video class="clip-video" controls preload="metadata" src="${c.videoUrl}">

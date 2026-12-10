@@ -2,9 +2,7 @@ package com.videoagent.clip;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.videoagent.clip.ClipDraft.PieceDraft;
+import com.videoagent.clip.ClipDraft.Pick;
 import com.videoagent.media.MediaTools;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -35,8 +33,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * Upload (6 s tiny.mp4 + 3-line SRT) → clip to 5 s with a fake planner → real ffmpeg render.
- * The first fake plan is 6 s (too long), so the job must send it back once; the second plan keeps
- * S0001 + S0003 = 4 s.
+ * The fake planner scores all three lines; only 4 s fit, so the program keeps the two best (S0001 + S0003).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -59,12 +56,12 @@ class ClipFlowIntegrationTest {
     @Test
     void clipIsPlannedRevisedRenderedAndSubtitled() throws Exception {
         when(planner.isConfigured()).thenReturn(true);
-        when(planner.plan(anyString(), isNull())).thenReturn(new ClipDraft(List.of(
-                new PieceDraft("S0001", "S0003", "全部"))));
-        when(planner.plan(anyString(), anyString())).thenReturn(new ClipDraft(List.of(
-                new PieceDraft("S0003", "S0003", "结论"),
-                new PieceDraft("S0001", "S0001", "开场"),
-                new PieceDraft("S0042", "S0042", "编的"))));
+        // 3 lines of 2 s, target 5 s → only 2 fit: the two highest scores (S0001, S0003). S0042 is made up.
+        when(planner.plan(anyString())).thenReturn(new ClipDraft(List.of(
+                new Pick("S0003", 3, "结论"),
+                new Pick("S0002", 1, "过渡"),
+                new Pick("S0001", 2, "开场"),
+                new Pick("S0042", 3, "编的"))));
         long videoId = uploadAndWaitReady();
 
         mvc.perform(post("/api/videos/" + videoId + "/clips").contentType(MediaType.APPLICATION_JSON)
@@ -74,8 +71,7 @@ class ClipFlowIntegrationTest {
 
         JsonNode c = latest(videoId);
         assertThat(c.get("status").asText()).as(c.toString()).isEqualTo("DONE");
-        assertThat(c.get("revisions").asInt()).isEqualTo(1);
-        verify(planner, times(2)).plan(anyString(), any());
+        verify(planner, times(1)).plan(anyString());
         assertThat(c.get("warning").asText()).contains("S0042"); // the made-up ID is still reported
         assertThat(c.get("pieces")).hasSize(2);
         assertThat(c.get("pieces").get(0).get("from").asText()).isEqualTo("S0001");

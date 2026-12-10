@@ -37,10 +37,7 @@ public class ClipJob {
 
     private long totalMs;
 
-    /** How many times the plan was sent back to the model (0 or 1). */
-    private int revisions;
-
-    /** Problems left after the revision, e.g. still 8% over the target; shown as a warning. */
+    /** Notes on the plan, e.g. unknown IDs or "only 70% of the target used"; shown as a warning. */
     @Column(length = 1000)
     private String warning;
 
@@ -73,11 +70,10 @@ public class ClipJob {
         this.finishedAt = Instant.now();
     }
 
-    public void recordPlan(Long analysisId, String piecesJson, long totalMs, int revisions, String warning, long llmMillis) {
+    public void recordPlan(Long analysisId, String piecesJson, long totalMs, String warning, long llmMillis) {
         this.analysisId = analysisId;
         this.piecesJson = piecesJson;
         this.totalMs = totalMs;
-        this.revisions = revisions;
         this.warning = warning == null || warning.length() <= 1000 ? warning : warning.substring(0, 1000);
         this.llmMillis = llmMillis;
     }
@@ -96,7 +92,6 @@ public class ClipJob {
     public AnalysisStatus getStatus() { return status; }
     public String getPiecesJson() { return piecesJson; }
     public long getTotalMs() { return totalMs; }
-    public int getRevisions() { return revisions; }
     public String getWarning() { return warning; }
     public String getErrorMessage() { return errorMessage; }
     public long getLlmMillis() { return llmMillis; }

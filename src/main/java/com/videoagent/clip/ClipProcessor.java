@@ -29,9 +29,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Background clip job. Steps:
- *  1. plan   – the LLM picks whole-sentence ranges (IDs only), using the transcript + claims + off-topic parts;
- *  2. check  – ClipPlanValidator checks IDs and total duration in code; if over target, send it back once;
- *             still over → keep the best-fitting subset of the model's pieces (knapsack);
+ *  1. score  – the LLM scores whole-sentence lines 1–3 (IDs only), using the transcript + claims + off-topic parts;
+ *  2. pick   – ClipPlanValidator checks the IDs and picks the highest-scoring lines that fit the target (knapsack);
  *  3. snap   – move every cut into a pause (ffmpeg silencedetect), outward first, so no word is cut in half;
  *  4. render – one ffmpeg call: trim each piece, concat them, re-encode;
  *  5. subs   – shift the kept sentences to the new timeline and write .srt / .vtt.
@@ -89,35 +88,13 @@ public class ClipProcessor {
             List<OffTopicDto> offTopic = analysis == null || analysis.getOffTopicJson() == null ? List.of()
                     : mapper.readValue(analysis.getOffTopicJson(), new TypeReference<>() { });
 
-            // 1 + 2: plan, check, at most one revision.
+            // 1 + 2: the model scores lines, the program picks what fits (knapsack).
             String prompt = buildPrompt(video.getTitle(), segments, claims, offTopic, job.getTargetMs(), job.getGoal());
             long t0 = System.currentTimeMillis();
-            ClipPlanValidator.Result plan = ClipPlanValidator.validate(planner.plan(prompt, null), segments,
-                    job.getTargetMs(), settings.allowedOverPercent());
-            int revisions = 0;
-            if (!plan.problems().isEmpty()) {
-                revisions = 1;
-                plan = ClipPlanValidator.validate(planner.plan(prompt, String.join("\n", plan.problems())), segments,
-                        job.getTargetMs(), settings.allowedOverPercent());
-            }
+            ClipPlanValidator.Result plan = ClipPlanValidator.validate(planner.plan(prompt), segments, job.getTargetMs());
             long llmMillis = System.currentTimeMillis() - t0;
             if (plan.pieces().isEmpty()) {
-                throw new IllegalStateException("The model picked no valid segments: " + String.join("; ", plan.problems()));
-            }
-            List<String> notes = new ArrayList<>(plan.problems());
-            long limit = job.getTargetMs() + job.getTargetMs() * settings.allowedOverPercent() / 100;
-            if (plan.totalMs() > limit) {
-                // Still too long after one revision: the program picks from the model's pieces (knapsack).
-                List<ClipPlanValidator.Piece> fitted = ClipPlanValidator.fitToLimit(plan.pieces(), job.getTargetMs());
-                if (fitted.isEmpty()) throw new IllegalStateException("Every piece the model picked is longer than the target.");
-                long fittedTotal = fitted.stream().mapToLong(ClipPlanValidator.Piece::durationMs).sum();
-                notes.add(String.format(java.util.Locale.ROOT, "程序从模型选的 %d 段里保留 %d 段，%.1f 秒",
-                        plan.pieces().size(), fitted.size(), fittedTotal / 1000.0));
-                plan = new ClipPlanValidator.Result(fitted, fittedTotal, plan.problems());
-            }
-            if (plan.totalMs() < job.getTargetMs() * 7 / 10) {
-                notes.add(String.format(java.util.Locale.ROOT, "成片 %.1f 秒，比目标短 %.1f 秒",
-                        plan.totalMs() / 1000.0, (job.getTargetMs() - plan.totalMs()) / 1000.0));
+                throw new IllegalStateException("Nothing to keep: " + String.join("; ", plan.problems()));
             }
 
             // 3: snap cuts into pauses.
@@ -127,9 +104,9 @@ public class ClipProcessor {
             List<PieceDto> pieces = snapPieces(plan.pieces(), silences, settings.snapWindowMs(), duration);
             if (pieces.isEmpty()) throw new IllegalStateException("All pieces were too short after snapping.");
             long total = pieces.stream().mapToLong(p -> p.cutEndMs() - p.cutStartMs()).sum();
-            String warning = notes.isEmpty() ? null : "修改一次后仍有问题：" + String.join("；", notes);
+            String warning = plan.problems().isEmpty() ? null : String.join("；", plan.problems());
             job.recordPlan(analysis == null ? null : analysis.getId(), mapper.writeValueAsString(pieces), total,
-                    revisions, warning, llmMillis);
+                    warning, llmMillis);
             jobRepository.save(job);
 
             // 4 + 5: render and write subtitles.
@@ -143,8 +120,8 @@ public class ClipProcessor {
 
             job.markDone(System.currentTimeMillis() - t1);
             jobRepository.save(job);
-            log.info("clip {} of video {} done: {} pieces, {} ms (target {} ms), {} revision(s), llm {} ms",
-                    jobId, video.getId(), pieces.size(), total, job.getTargetMs(), revisions, llmMillis);
+            log.info("clip {} of video {} done: {} pieces, {} ms (target {} ms), llm {} ms",
+                    jobId, video.getId(), pieces.size(), total, job.getTargetMs(), llmMillis);
         } catch (Exception e) {
             log.error("clip {} failed", jobId, e);
             job.markFailed(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
@@ -181,7 +158,7 @@ public class ClipProcessor {
                               List<OffTopicDto> offTopic, long targetMs, String goal) {
         StringBuilder sb = new StringBuilder();
         sb.append("视频标题：").append(title).append('\n');
-        sb.append("剪辑目标：剪成不超过 ").append(targetMs / 1000).append(" 秒的精华版");
+        sb.append("剪辑目标：剪成不超过 ").append(targetMs / 1000).append(" 秒的精华版（程序按你的打分挑选，你不用算总时长）");
         if (goal != null && !goal.isBlank()) sb.append("。用户要求：").append(goal.strip());
         sb.append("\n\n");
         if (!claims.isEmpty()) {

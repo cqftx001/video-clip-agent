@@ -74,8 +74,6 @@ app:
     frames-per-call: 3
     max-context-calls: 10
   clip:
-    # M4: a plan may be up to 10% longer than the target before the model is asked to cut more (once).
-    allowed-over-percent: 10
     # Cut points move into a pause within this window (outward first), so no word is cut in half.
     # Real test: ASR sentence times were off by up to 1.4 s, so 0.5 s was too small.
     snap-window-ms: 1500
