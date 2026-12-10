@@ -9,7 +9,8 @@ M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析；M3 加了链接�
 
 | 分析：一句话结论、总结、带证据的观点 | 精剪：原片里保留了哪些部分、每段为什么留下 |
 |---|---|
-| ![分析](docs/screenshots/analysis.png) | ![精剪](docs/screenshots/clip.png) |
+| ![分析：英文演讲](docs/screenshots/analysis.png) | ![精剪：英文演讲 60 秒](docs/screenshots/clip.png) |
+| ![分析：中文新闻](docs/screenshots/analysis-news.png) | ![精剪：中文新闻 15 秒](docs/screenshots/clip-news.png) |
 
 演示视频：一段英文演讲（按“自动识别”语言转写）、一段中文新闻。截图只截右侧结果面板。
 
