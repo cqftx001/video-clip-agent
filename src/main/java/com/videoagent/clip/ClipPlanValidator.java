@@ -35,6 +35,18 @@ public final class ClipPlanValidator {
     }
 
     public static Result validate(ClipDraft draft, List<TranscriptSegment> segments, long targetMs) {
+        return validate(draft, segments, targetMs, java.util.Set.of(), java.util.Set.of());
+    }
+
+    /**
+     * claimKeys: segments cited as evidence by the analysis's claims → their line scores at least 3.
+     *   (Real test: the model scored the video's main conclusion only 2 although the prompt said 3;
+     *   the analysis had already marked it as claim evidence, which is a checked, stable signal.)
+     * offTopicKeys: segments marked off-topic (intro, ads …) → never kept unless a claim cites them.
+     * Every other line the model did not score gets 1, so leftover time can be filled.
+     */
+    public static Result validate(ClipDraft draft, List<TranscriptSegment> segments, long targetMs,
+                                  java.util.Set<String> claimKeys, java.util.Set<String> offTopicKeys) {
         Map<String, Integer> indexOf = new HashMap<>();
         for (int i = 0; i < segments.size(); i++) indexOf.put(segments.get(i).getSegKey(), i);
         List<int[]> units = units(segments);
@@ -58,6 +70,23 @@ public final class ClipPlanValidator {
                 score[u] = s;
                 // The score goes into the reason ("[3] 核心结论"), so the page and the DB show why a line was kept.
                 reason[u] = "[" + s + "] " + (p.reason() == null ? "" : p.reason().strip());
+            }
+        }
+
+        if (picks.isEmpty()) problems.add("模型没有给任何句子打分");
+        for (int u = 0; u < units.size(); u++) {
+            boolean cited = false;
+            boolean offTopic = false;
+            for (int k = units.get(u)[0]; k <= units.get(u)[1]; k++) {
+                cited |= claimKeys.contains(segments.get(k).getSegKey());
+                offTopic |= offTopicKeys.contains(segments.get(k).getSegKey());
+            }
+            if (cited && score[u] < 3) {
+                score[u] = 3;
+                reason[u] = "[3] 观点证据" + (reason[u] == null ? "" : "；" + reason[u]);
+            } else if (score[u] == 0 && !offTopic && !picks.isEmpty()) {
+                score[u] = 1;
+                reason[u] = "[1] 补足时长";
             }
         }
 
@@ -86,8 +115,9 @@ public final class ClipPlanValidator {
         }
 
         long total = pieces.stream().mapToLong(Piece::durationMs).sum();
-        if (candidates.isEmpty()) problems.add("模型没有给任何句子打分");
-        else if (pieces.isEmpty()) problems.add("打了分的句子每一句都比目标时长还长");
+        if (candidates.isEmpty()) {
+            if (!picks.isEmpty()) problems.add("没有可用的句子");
+        } else if (pieces.isEmpty()) problems.add("打了分的句子每一句都比目标时长还长");
         else if (total < targetMs * 8 / 10) {
             problems.add(String.format(Locale.ROOT, "成片 %.1f 秒，只用了目标的 %d%%（打了分的句子不够或太长）",
                     total / 1000.0, total * 100 / targetMs));
@@ -137,7 +167,8 @@ public final class ClipPlanValidator {
     /**
      * The splitter also cuts long sentences at "，" / "；", so one sentence can be several segments
      * (real test: a question ending in "，" was kept and its answer dropped). A "unit" = segments up to and
-     * including the next one that ends a sentence (at most MAX_UNIT segments). The model sees and scores
+     * including the next one that ends a sentence, plus a following sentence that leans on it ("这个…", "所以…"),
+     * at most MAX_UNIT segments. The model sees and scores
      * units, so a clip never starts or ends mid-sentence. Segments with no punctuation at all
      * (hand-made SRT) count as complete, so each is its own unit. Returns [firstIndex, lastIndex] pairs.
      */
@@ -146,11 +177,25 @@ public final class ClipPlanValidator {
         int i = 0;
         while (i < segments.size()) {
             int j = i;
-            while (j < segments.size() - 1 && j - i + 1 < MAX_UNIT && endsMidSentence(segments.get(j).getText())) j++;
+            while (j < segments.size() - 1 && j - i + 1 < MAX_UNIT
+                    && (endsMidSentence(segments.get(j).getText()) || leansOnPrevious(segments.get(j + 1).getText()))) j++;
             units.add(new int[] {i, j});
             i = j + 1;
         }
         return units;
+    }
+
+    /** Words that only make sense after the previous sentence ("这个方案的问题是…" needs the plan it refers to). */
+    private static final List<String> CONNECTORS = List.of("这个", "这种", "这样", "这就", "就是", "所以", "因此", "但是", "而且");
+
+    /**
+     * A sentence that starts with one of these leans on the one before, so both go in the same line.
+     * Real test: a clip started with "这个方案的问题是…" without the sentence that named the plan.
+     */
+    static boolean leansOnPrevious(String text) {
+        String t = text == null ? "" : text.strip();
+        for (String c : CONNECTORS) if (t.startsWith(c)) return true;
+        return false;
     }
 
     /** For each segment index, the number of the unit it belongs to. */
