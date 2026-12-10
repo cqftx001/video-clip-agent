@@ -30,7 +30,7 @@ class ClipPlanValidatorTest {
     void neighbouringLinesBecomeOnePiece() {
         var r = ClipPlanValidator.validate(new ClipDraft(List.of(
                 new Pick("S0003", 3, "开场"), new Pick("S0004", 2, "例子"), new Pick("S0005", 2, "例子"))),
-                segments(), 60_000);
+                segments(), 9_000);
         assertThat(r.pieces()).singleElement().satisfies(p -> {
             assertThat(p.fromKey()).isEqualTo("S0003");
             assertThat(p.toKey()).isEqualTo("S0005");
@@ -55,7 +55,7 @@ class ClipPlanValidatorTest {
     void realCaseFillsTheTargetWithTheBestLines() {
         List<TranscriptSegment> segs = List.of(
                 new TranscriptSegment(1L, 1, 0, 32_500, "先更新缓存和先删缓存都有问题。"),
-                new TranscriptSegment(1L, 2, 32_500, 62_500, "所以业界更常用第三种，如果删除缓存失败怎么办，可以放进消息队列。"),
+                new TranscriptSegment(1L, 2, 32_500, 62_500, "业界更常用第三种，如果删除缓存失败怎么办，可以放进消息队列。"),
                 new TranscriptSegment(1L, 3, 62_500, 74_500, "还有延迟双删。"),
                 new TranscriptSegment(1L, 4, 74_500, 87_000, "最后设置过期时间兜底。"));
         var r = ClipPlanValidator.validate(new ClipDraft(List.of(
@@ -87,7 +87,7 @@ class ClipPlanValidatorTest {
         assertThat(ClipPlanValidator.units(segs)).hasSize(2);
         // The model copies the label, or names only the second segment of the line: both keep the whole line.
         for (String label : List.of("S0002-S0003", "S0003")) {
-            var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick(label, 3, ""))), segs, 60_000);
+            var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick(label, 3, ""))), segs, 6_000);
             assertThat(r.pieces()).singleElement().satisfies(p -> {
                 assertThat(p.fromKey()).isEqualTo("S0002");
                 assertThat(p.toKey()).isEqualTo("S0003");
@@ -97,9 +97,44 @@ class ClipPlanValidatorTest {
     }
 
     @Test
+    void claimEvidenceIsAlwaysScoredThreeAndOffTopicIsNeverKept() {
+        // The model scored S0005 only 1, but a claim cites it → 3. S0001-S0002 are an intro → never kept.
+        // Target 6 s = 2 lines: S0005 (claim) + S0007 (model 3). Unscored S0003 etc. only get 1.
+        var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick("S0005", 1, ""), new Pick("S0007", 3, "结论"))),
+                segments(), 6_000, java.util.Set.of("S0005"), java.util.Set.of("S0001", "S0002"));
+        assertThat(r.pieces()).extracting(ClipPlanValidator.Piece::fromKey).containsExactly("S0005", "S0007");
+        assertThat(r.pieces().get(0).reason()).startsWith("[3] 观点证据");
+    }
+
+    @Test
+    void unscoredLinesFillLeftoverTime() {
+        var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick("S0001", 3, ""))), segments(), 9_000);
+        assertThat(r.totalMs()).isEqualTo(9_000);
+        assertThat(r.pieces().get(r.pieces().size() - 1).reason()).contains("[1] 补足时长");
+    }
+
+    @Test
     void warnsWhenTheClipUsesLittleOfTheTarget() {
-        var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick("S0001", 3, ""))), segments(), 10_000);
+        java.util.Set<String> off = new java.util.HashSet<>();
+        for (int i = 2; i <= 10; i++) off.add(String.format("S%04d", i));
+        var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick("S0001", 3, ""))), segments(), 10_000,
+                java.util.Set.of(), off);
         assertThat(r.problems()).singleElement().asString().contains("30%");
+    }
+
+    @Test
+    void sentenceStartingWithAConnectorStaysWithThePreviousOne() {
+        // Real case: "这个方案的问题是…" was kept without the sentence that named the plan.
+        List<TranscriptSegment> segs = List.of(
+                new TranscriptSegment(1L, 1, 0, 3000, "先看最简单的方案，先更新缓存再更新数据库。"),
+                new TranscriptSegment(1L, 2, 3000, 6000, "这个方案的问题是会有脏数据。"),
+                new TranscriptSegment(1L, 3, 6000, 9000, "第二种方案。"));
+        assertThat(ClipPlanValidator.units(segs)).hasSize(2);
+        var r = ClipPlanValidator.validate(new ClipDraft(List.of(new Pick("S0002", 3, ""))), segs, 6_000);
+        assertThat(r.pieces()).singleElement().satisfies(p -> {
+            assertThat(p.fromKey()).isEqualTo("S0001");
+            assertThat(p.toKey()).isEqualTo("S0002");
+        });
     }
 
     @Test
@@ -108,5 +143,6 @@ class ClipPlanValidatorTest {
                 .containsExactly("模型没有给任何句子打分");
         assertThat(ClipPlanValidator.validate(new ClipDraft(List.of(new Pick("S0001", 3, ""))), segments(), 2_000)
                 .problems()).containsExactly("打了分的句子每一句都比目标时长还长");
+        assertThat(ClipPlanValidator.validate(new ClipDraft(null), segments(), 10_000).pieces()).isEmpty();
     }
 }

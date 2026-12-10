@@ -93,7 +93,10 @@ public class ClipProcessor {
             long t0 = System.currentTimeMillis();
             ClipDraft draft = planner.plan(prompt);
             log.info("clip {} scores: {}", jobId, draft == null ? null : draft.picks());
-            ClipPlanValidator.Result plan = ClipPlanValidator.validate(draft, segments, job.getTargetMs());
+            ClipPlanValidator.Result plan = ClipPlanValidator.validate(draft, segments, job.getTargetMs(),
+                    keysIn(segments, claims.stream().flatMap(c -> c.getEvidence().stream())
+                            .filter(e -> e.getVisualKey() == null).map(e -> new String[] {e.getFromKey(), e.getToKey()}).toList()),
+                    keysIn(segments, offTopic.stream().map(o -> new String[] {o.from(), o.to()}).toList()));
             long llmMillis = System.currentTimeMillis() - t0;
             if (plan.pieces().isEmpty()) {
                 throw new IllegalStateException("Nothing to keep: " + String.join("; ", plan.problems()));
@@ -195,6 +198,20 @@ public class ClipProcessor {
             sb.append('\n');
         }
         return sb.toString();
+    }
+
+    /** All segment keys covered by from..to ranges (evidence of claims, off-topic parts). */
+    static java.util.Set<String> keysIn(List<TranscriptSegment> segments, List<String[]> ranges) {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (String[] r : ranges) {
+            boolean inside = false;
+            for (TranscriptSegment s : segments) {
+                if (s.getSegKey().equals(r[0])) inside = true;
+                if (inside) keys.add(s.getSegKey());
+                if (s.getSegKey().equals(r[1])) break;
+            }
+        }
+        return keys;
     }
 
     private static String range(EvidenceRange e) {
