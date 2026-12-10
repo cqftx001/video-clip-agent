@@ -74,9 +74,11 @@ app:
     frames-per-call: 3
     max-context-calls: 10
   clip:
-    # Cut points move into a pause within this window (outward first), so no word is cut in half.
-    # Real test: ASR sentence times were off by up to 1.4 s, so 0.5 s was too small.
-    snap-window-ms: 1500
+    # Cut points move into the nearest pause, so no word is cut in half. Outward (into the neighbouring
+    # sentence) only a little: 1.4 s outward pulled in the end of the previous sentence in a real test.
+    # Inward further: ASR times were off by up to 1.4 s.
+    snap-outward-ms: 300
+    snap-inward-ms: 1500
     # ffmpeg silencedetect: quieter than this for at least this long counts as a pause.
     silence-noise: -30dB
     silence-min-seconds: 0.2

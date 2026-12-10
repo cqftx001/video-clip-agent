@@ -17,7 +17,7 @@ class ClipProcessorTest {
                 new ClipPlanValidator.Piece("S0002", "S0003", 3000, 9000, "a"),
                 new ClipPlanValidator.Piece("S0005", "S0005", 12_000, 15_000, "b"));
         List<long[]> silences = List.of(new long[] {2600, 2800}, new long[] {9100, 9300});
-        List<PieceDto> out = ClipProcessor.snapPieces(pieces, silences, 500, 14_000);
+        List<PieceDto> out = ClipProcessor.snapPieces(pieces, silences, 500, 500, 14_000);
         assertThat(out).hasSize(2);
         assertThat(out.get(0).cutStartMs()).isEqualTo(2800);  // moved back into the pause
         assertThat(out.get(0).cutEndMs()).isEqualTo(9100);    // moved forward into the pause
@@ -33,7 +33,7 @@ class ClipProcessorTest {
                 new ClipPlanValidator.Piece("S0001", "S0001", 0, 3000, ""),
                 new ClipPlanValidator.Piece("S0002", "S0002", 3100, 3300, ""));
         // The second piece snaps to 3100–3200 (its end moves into the pause): 100 ms is a blip, dropped.
-        List<PieceDto> out = ClipProcessor.snapPieces(pieces, List.of(new long[] {2900, 3200}), 500, 60_000);
+        List<PieceDto> out = ClipProcessor.snapPieces(pieces, List.of(new long[] {2900, 3200}), 500, 500, 60_000);
         assertThat(out).hasSize(1);
         assertThat(out.get(0).cutEndMs()).isEqualTo(3000);
     }

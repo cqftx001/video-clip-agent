@@ -13,8 +13,8 @@ import java.util.regex.Pattern;
 /**
  * Turns the model's scores into a clip plan with plain code:
  *  1. map each pick to a whole-sentence unit (unknown IDs are dropped and reported);
- *  2. 0/1 knapsack over the scored units: highest total score whose duration fits the target,
- *     ties broken by the longer total (so the clip uses the time it is given);
+ *  2. 0/1 knapsack over the scored units: the most "important seconds" (seconds × weight of the score)
+ *     whose duration fits the target;
  *  3. keep the chosen units in video order and merge neighbours into pieces.
  * The model never adds durations; the program never judges importance.
  */
@@ -56,7 +56,8 @@ public final class ClipPlanValidator {
             int s = Math.max(0, Math.min(3, p.score()));
             if (s > score[u]) {
                 score[u] = s;
-                reason[u] = p.reason() == null ? "" : p.reason().strip();
+                // The score goes into the reason ("[3] 核心结论"), so the page and the DB show why a line was kept.
+                reason[u] = "[" + s + "] " + (p.reason() == null ? "" : p.reason().strip());
             }
         }
 
@@ -95,9 +96,16 @@ public final class ClipPlanValidator {
     }
 
     /**
+     * Weight per second of a line with score 0..3. The knapsack maximizes "important seconds":
+     * a 3-point line is worth 4× a 2-point line of the same length, so one long core conclusion beats
+     * two short side remarks (real test: with plain score sums, two 2-point lines pushed out the
+     * 30 s core conclusion).
+     */
+    static final int[] WEIGHT = {0, 1, 4, 16};
+
+    /**
      * 0/1 knapsack, durations in 0.1 s (rounded up, so the result never exceeds the target).
-     * value = score * 10000 + duration: a higher score always wins; among equal scores, the longer one.
-     * (10000 × 0.1 s = 1000 s is more than any target, so duration can never outweigh one score point.)
+     * value = WEIGHT[score] × duration: fill the target with as many important seconds as possible.
      */
     static List<Scored> knapsack(List<Scored> items, long targetMs) {
         int n = items.size();
@@ -106,7 +114,7 @@ public final class ClipPlanValidator {
         long[] v = new long[n];
         for (int i = 0; i < n; i++) {
             w[i] = (int) ((items.get(i).durationMs() + 99) / 100);
-            v[i] = items.get(i).score() * 10_000L + w[i];
+            v[i] = (long) WEIGHT[items.get(i).score()] * w[i];
         }
         long[][] best = new long[n + 1][cap + 1];   // best[i][c] = best value using items i.. with capacity c
         for (int i = n - 1; i >= 0; i--) {

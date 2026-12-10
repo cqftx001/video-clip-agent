@@ -91,7 +91,9 @@ public class ClipProcessor {
             // 1 + 2: the model scores lines, the program picks what fits (knapsack).
             String prompt = buildPrompt(video.getTitle(), segments, claims, offTopic, job.getTargetMs(), job.getGoal());
             long t0 = System.currentTimeMillis();
-            ClipPlanValidator.Result plan = ClipPlanValidator.validate(planner.plan(prompt), segments, job.getTargetMs());
+            ClipDraft draft = planner.plan(prompt);
+            log.info("clip {} scores: {}", jobId, draft == null ? null : draft.picks());
+            ClipPlanValidator.Result plan = ClipPlanValidator.validate(draft, segments, job.getTargetMs());
             long llmMillis = System.currentTimeMillis() - t0;
             if (plan.pieces().isEmpty()) {
                 throw new IllegalStateException("Nothing to keep: " + String.join("; ", plan.problems()));
@@ -101,7 +103,7 @@ public class ClipProcessor {
             long t1 = System.currentTimeMillis();
             List<long[]> silences = mediaTools.detectSilences(source, settings.silenceNoise(), settings.silenceMinSeconds());
             long duration = video.getDurationMs() == null ? Long.MAX_VALUE : video.getDurationMs();
-            List<PieceDto> pieces = snapPieces(plan.pieces(), silences, settings.snapWindowMs(), duration);
+            List<PieceDto> pieces = snapPieces(plan.pieces(), silences, settings.snapOutwardMs(), settings.snapInwardMs(), duration);
             if (pieces.isEmpty()) throw new IllegalStateException("All pieces were too short after snapping.");
             long total = pieces.stream().mapToLong(p -> p.cutEndMs() - p.cutStartMs()).sum();
             String warning = plan.problems().isEmpty() ? null : String.join("；", plan.problems());
@@ -133,14 +135,14 @@ public class ClipProcessor {
      * Moves each piece's start and end into the nearest pause, keeps it inside the video, and makes sure
      * a snapped start never goes back into the previous piece. Also records where each piece starts in the clip.
      */
-    static List<PieceDto> snapPieces(List<ClipPlanValidator.Piece> pieces, List<long[]> silences, long windowMs,
-                                     long durationMs) {
+    static List<PieceDto> snapPieces(List<ClipPlanValidator.Piece> pieces, List<long[]> silences, long outwardMs,
+                                     long inwardMs, long durationMs) {
         List<PieceDto> out = new ArrayList<>();
         long previousEnd = 0;
         long clipTime = 0;
         for (ClipPlanValidator.Piece p : pieces) {
-            long start = Math.max(previousEnd, Math.max(0, CutSnapper.snap(p.startMs(), silences, windowMs, true)));
-            long end = Math.min(durationMs, CutSnapper.snap(p.endMs(), silences, windowMs, false));
+            long start = Math.max(previousEnd, Math.max(0, CutSnapper.snap(p.startMs(), silences, outwardMs, inwardMs, true)));
+            long end = Math.min(durationMs, CutSnapper.snap(p.endMs(), silences, outwardMs, inwardMs, false));
             if (end - start < MIN_PIECE_MS) continue;
             out.add(new PieceDto(p.fromKey(), p.toKey(), p.startMs(), p.endMs(), start, end, clipTime, p.reason(),
                     CutSnapper.inPause(start, silences), CutSnapper.inPause(end, silences)));

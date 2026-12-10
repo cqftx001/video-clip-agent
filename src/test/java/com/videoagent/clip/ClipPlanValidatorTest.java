@@ -34,7 +34,7 @@ class ClipPlanValidatorTest {
         assertThat(r.pieces()).singleElement().satisfies(p -> {
             assertThat(p.fromKey()).isEqualTo("S0003");
             assertThat(p.toKey()).isEqualTo("S0005");
-            assertThat(p.reason()).isEqualTo("开场；例子");
+            assertThat(p.reason()).isEqualTo("[3] 开场；[2] 例子");
         });
     }
 
@@ -63,6 +63,18 @@ class ClipPlanValidatorTest {
                 new Pick("S0003", 3, "延迟双删"), new Pick("S0004", 3, "兜底"))), segs, 60_000);
         assertThat(r.totalMs()).isEqualTo(57_000);
         assertThat(r.problems()).isEmpty();
+    }
+
+    /** Real case 2: a 30 s core conclusion scored 3 must beat two short lines scored 2 (target 40 s). */
+    @Test
+    void oneLongCoreLineBeatsTwoShortSideLines() {
+        List<TranscriptSegment> segs = List.of(
+                new TranscriptSegment(1L, 1, 0, 11_000, "第一种方案。"),
+                new TranscriptSegment(1L, 2, 11_000, 26_000, "第二种方案。"),
+                new TranscriptSegment(1L, 3, 26_000, 56_000, "第三种方案才是推荐做法。"));
+        var r = ClipPlanValidator.validate(new ClipDraft(List.of(
+                new Pick("S0001", 2, ""), new Pick("S0002", 2, ""), new Pick("S0003", 3, "核心结论"))), segs, 40_000);
+        assertThat(r.pieces()).extracting(ClipPlanValidator.Piece::fromKey).contains("S0003");
     }
 
     @Test

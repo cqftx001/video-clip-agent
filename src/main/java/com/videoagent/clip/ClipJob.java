@@ -37,6 +37,12 @@ public class ClipJob {
 
     private long totalMs;
 
+    /**
+     * Unused since planning became "score + knapsack" (no revision round). Kept because databases created by
+     * the first M4 version have it as NOT NULL and ddl-auto=update never drops columns; always 0.
+     */
+    private int revisions;
+
     /** Notes on the plan, e.g. unknown IDs or "only 70% of the target used"; shown as a warning. */
     @Column(length = 1000)
     private String warning;
