@@ -3,6 +3,7 @@ package com.videoagent.video;
 import com.videoagent.media.MediaTools;
 import com.videoagent.transcript.RawSegment;
 import com.videoagent.transcript.SegmentCleaner;
+import com.videoagent.transcript.SentenceSplitter;
 import com.videoagent.transcript.SpeechToText;
 import com.videoagent.transcript.SrtParser;
 import com.videoagent.transcript.TranscriptService;
@@ -82,6 +83,11 @@ public class VideoProcessor {
                 throw new IllegalStateException("No subtitle file and ASR is not configured (set ASR_API_KEY).");
             }
 
+            if (!source.equals("srt")) {
+                // ASR windows end mid-word; re-cut into whole sentences (subtitle files are kept as cut).
+                // Raw output goes in as is: a lone "。" segment still has to close the sentence before it.
+                raw = SentenceSplitter.resegment(raw);
+            }
             List<RawSegment> cleaned = SegmentCleaner.clean(raw, duration);
             if (cleaned.isEmpty()) {
                 throw new IllegalStateException("Transcript is empty after cleaning (" + raw.size() + " raw segments).");

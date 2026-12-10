@@ -48,7 +48,8 @@ public class WhisperApiClient implements SpeechToText {
         form.add("response_format", "verbose_json");
         form.add("timestamp_granularities[]", "segment");
         if (config.language() != null && !config.language().isBlank()) form.add("language", config.language());
-        if (config.prompt() != null && !config.prompt().isBlank()) form.add("prompt", config.prompt());
+        String prompt = buildPrompt(config.prompt(), config.hotwords());
+        if (!prompt.isBlank()) form.add("prompt", prompt);
 
         JsonNode body = restClient.post()
                 .uri("/audio/transcriptions")
@@ -58,6 +59,16 @@ public class WhisperApiClient implements SpeechToText {
                 .retrieve()
                 .body(JsonNode.class);
         return parseSegments(body);
+    }
+
+    /**
+     * Whisper's prompt is "text that came before": words in it are more likely to be recognized,
+     * so listing the terms of the talk (Canal, binlog …) fixes many homophone errors (Canel, Binlock).
+     */
+    static String buildPrompt(String prompt, String hotwords) {
+        String p = prompt == null ? "" : prompt.strip();
+        if (hotwords == null || hotwords.isBlank()) return p;
+        return (p + " 本段会提到：" + hotwords.strip() + "。").strip();
     }
 
     /** Package-private so it can be unit tested without calling the API. */

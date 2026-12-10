@@ -5,10 +5,13 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Sanity checks before saving: sort by start time, drop empty or zero-length segments,
- * and clamp everything into [0, duration] so a click never seeks outside the video.
+ * Sanity checks before saving: sort by start time, drop empty, punctuation-only (ASR sometimes returns a
+ * lone "。") or zero-length segments, and clamp everything into [0, duration] so a click never seeks
+ * outside the video.
  */
 public final class SegmentCleaner {
+
+    private static final java.util.regex.Pattern PUNCTUATION_ONLY = java.util.regex.Pattern.compile("[\\p{P}\\p{S}\\s]+");
 
     private SegmentCleaner() {
     }
@@ -25,7 +28,7 @@ public final class SegmentCleaner {
                 if (start >= durationMs) continue; // starts after the video ends
                 end = Math.min(end, durationMs);
             }
-            if (text.isEmpty() || end <= start) continue;
+            if (text.isEmpty() || PUNCTUATION_ONLY.matcher(text).matches() || end <= start) continue;
             out.add(new RawSegment(start, end, text));
         }
         return out;

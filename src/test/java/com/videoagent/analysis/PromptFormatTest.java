@@ -23,4 +23,17 @@ class PromptFormatTest {
     void systemPromptForbidsTimestamps() {
         assertThat(SpringAiTranscriptAnalyzer.SYSTEM_PROMPT).contains("不要写任何时间戳").contains("S0007");
     }
+
+    @Test
+    void checkReportListsEveryToolResultForTheWriteStep() {
+        String report = SpringAiTranscriptAnalyzer.checkReport("S0004 意思仍不明确", java.util.List.of(
+                new VideoTools.ToolCall("lookAtFrames", "S0004-S0004, 画面上写了什么", "V1：字幕写着“套圈”", 900)));
+        assertThat(report).contains("lookAtFrames(S0004-S0004, 画面上写了什么) → V1").contains("查证小结：\nS0004 意思仍不明确");
+        assertThat(SpringAiTranscriptAnalyzer.checkReport("", java.util.List.of())).contains("没有调用工具");
+    }
+
+    @Test
+    void checkStepHasNoJsonFormat() {
+        assertThat(SpringAiTranscriptAnalyzer.AGENT_CHECK_PROMPT).contains("不要输出 JSON").doesNotContain("claims");
+    }
 }
