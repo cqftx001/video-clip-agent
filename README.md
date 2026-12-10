@@ -5,6 +5,14 @@
 技术栈：Java 21 · Spring Boot 3.3 · Spring Data JPA · H2（文件库）· FFmpeg · OpenAI 兼容语音转写接口 · 原生 HTML/JS 页面。
 M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析；M3 加了链接导入，以及能查上下文、按需抽帧看图的 Agent 模式。
 
+## 界面
+
+| 分析：一句话结论、总结、带证据的观点 | 精剪：原片里保留了哪些部分、每段为什么留下 |
+|---|---|
+| ![分析](docs/screenshots/analysis.png) | ![精剪](docs/screenshots/clip.png) |
+
+演示视频：一段英文演讲（按“自动识别”语言转写）、一段中文新闻。截图只截右侧结果面板。
+
 ## 里程碑进度
 
 | 阶段 | 内容 | 状态 |

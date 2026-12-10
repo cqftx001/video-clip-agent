@@ -34,6 +34,7 @@ const transcriptEl = document.getElementById('transcript');
 const rangeEl = document.getElementById('range');
 const analysisEl = document.getElementById('analysis');
 let segments = [];
+let videoDurationMs = 0;
 let activeIndex = -1;
 
 function showMessage(html, isError) {
@@ -46,6 +47,7 @@ async function poll() {
   const v = await getJson('/api/videos/' + videoId);
   document.title = v.title;
   document.getElementById('title').textContent = v.title;
+  videoDurationMs = v.durationMs || 0;
   const statusEl = document.getElementById('status');
   statusEl.textContent = v.status;
   statusEl.className = 'status ' + v.status;
@@ -304,6 +306,18 @@ async function startClip() {
   }
 }
 
+/** The whole original video as a bar; kept pieces in green, so you see at a glance what was cut. */
+function renderTimeline(c) {
+  const total = videoDurationMs || Math.max(...c.pieces.map(p => p.cutEndMs));
+  if (!total) return '';
+  const pct = ms => (ms / total * 100).toFixed(2) + '%';
+  return `<div class="timeline" title="整条是原片，绿色是保留下来的部分">${c.pieces.map((p, i) => `
+      <span class="kept" style="left:${pct(p.cutStartMs)};width:${pct(p.cutEndMs - p.cutStartMs)}"
+            data-from="${p.from}" data-to="${p.to}" data-note="${escapeHtml(p.reason || '')}"
+            title="${i + 1}. ${formatMs(p.cutStartMs)}–${formatMs(p.cutEndMs)} ${escapeHtml(p.reason || '')}"></span>`).join('')}
+    </div><div class="timeline-axis muted"><span>0:00</span><span>${formatMs(total)}</span></div>`;
+}
+
 function renderClip(c, clips) {
   const form = `<div class="clip-form">
       <label>目标 <input id="clipTarget" type="number" min="5" value="${c ? Math.round(c.targetMs / 1000) : 60}"> 秒</label>
@@ -319,14 +333,16 @@ function renderClip(c, clips) {
   } else if (c.status === 'FAILED') {
     body = `<p class="error">精剪失败：${escapeHtml(c.errorMessage || '')}</p>`;
   } else {
-    body = `<p class="meta muted">成片 ${formatMs(c.totalMs)}（目标 ${Math.round(c.targetMs / 1000)} 秒）· ${c.pieces.length} 段
-        · 选片 ${(c.llmMillis / 1000).toFixed(1)} 秒 · 渲染 ${(c.renderMillis / 1000).toFixed(1)} 秒
+    body = `<div class="clip-headline"><b>原片 ${formatMs(videoDurationMs)}</b> → <b>精剪 ${formatMs(c.totalMs)}</b>
+        <span class="muted">（目标 ${Math.round(c.targetMs / 1000)} 秒 · 保留 ${c.pieces.length} 段）</span></div>
+      ${renderTimeline(c)}
+      <p class="meta muted">选片 ${(c.llmMillis / 1000).toFixed(1)} 秒 · 渲染 ${(c.renderMillis / 1000).toFixed(1)} 秒
         ${c.analysisId ? ` · 参考分析 #${c.analysisId}` : ' · 没有参考分析'}</p>
       ${c.warning ? `<p class="error">${escapeHtml(c.warning)}</p>` : ''}
       <video class="clip-video" controls preload="metadata" src="${c.videoUrl}">
         <track kind="subtitles" srclang="zh" label="中文" src="${c.vttUrl}" default></video>
       <p><a href="${c.videoUrl}" download="clip-${c.id}.mp4">下载视频</a> · <a href="${c.srtUrl}">下载 SRT 字幕</a></p>
-      <h4>保留的片段（点击在原片中定位）</h4>
+      <h4>保留的片段（点击在原片中定位；[3] = 模型或观点证据给的重要性分）</h4>
       <ol class="pieces">${c.pieces.map(p => `
         <li>${chip({ from: p.from, to: p.to, startMs: p.cutStartMs, endMs: p.cutEndMs })}
           <span class="muted">→ 成片 ${formatMs(p.clipStartMs)} · ${escapeHtml(p.reason || '')}</span>
@@ -337,6 +353,9 @@ function renderClip(c, clips) {
   document.getElementById('clipStart').addEventListener('click', startClip);
   if (c && c.status === 'RUNNING') document.getElementById('clipStart').setAttribute('disabled', '');
   document.getElementById('clipPicker')?.addEventListener('change', e => { selectedClip = e.target.value; loadClips(); });
+  clipEl.querySelectorAll('.timeline .kept').forEach(el => el.addEventListener('click', () => {
+    jumpToCitation(el.dataset.from, el.dataset.to, el.dataset.note);
+  }));
   clipEl.querySelectorAll('.cite').forEach(el => el.addEventListener('click', () => {
     clipEl.querySelectorAll('.cite.on').forEach(x => x.classList.remove('on'));
     el.classList.add('on');
