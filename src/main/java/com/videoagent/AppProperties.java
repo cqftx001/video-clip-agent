@@ -7,7 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record AppProperties(String storageDir, String ffmpegPath, String ffprobePath, Asr asr, Analysis analysis,
                             Link link, Agent agent) {
 
-    public record Asr(String baseUrl, String apiKey, String model, String language, String prompt) {
+    /** hotwords: comma separated terms the speaker uses (e.g. "Redis, Canal, binlog"), added to the prompt. */
+    public record Asr(String baseUrl, String apiKey, String model, String language, String prompt, String hotwords) {
         public boolean configured() {
             return apiKey != null && !apiKey.isBlank();
         }

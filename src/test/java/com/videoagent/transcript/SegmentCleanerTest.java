@@ -14,6 +14,7 @@ class SegmentCleanerTest {
                 new RawSegment(1000, 2000, "a"),
                 new RawSegment(3000, 3000, "zero length"),
                 new RawSegment(4000, 4500, "   "),
+                new RawSegment(4600, 4800, "。"),
                 new RawSegment(9000, 12000, "runs past the end"),
                 new RawSegment(15000, 16000, "starts after the end"));
         assertThat(SegmentCleaner.clean(raw, 10_000L)).containsExactly(

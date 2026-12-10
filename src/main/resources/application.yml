@@ -54,6 +54,8 @@ app:
     language: zh
     # Nudges Whisper towards simplified Chinese with punctuation.
     prompt: "以下是普通话的句子，使用简体中文和标点。"
+    # Optional terms the speaker uses, e.g. "Redis, MySQL, Canal, binlog". Reduces homophone errors.
+    hotwords: ${ASR_HOTWORDS:}
   analysis:
     # One prompt holds the whole transcript. ~60k Chinese chars is about 1.5 hours of speech.
     max-transcript-chars: 60000

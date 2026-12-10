@@ -27,4 +27,10 @@ class WhisperApiClientTest {
         assertThatThrownBy(() -> WhisperApiClient.parseSegments(body))
                 .hasMessageContaining("verbose_json");
     }
+
+    @Test
+    void hotwordsAreAddedToThePrompt() {
+        assertThat(WhisperApiClient.buildPrompt("以下是普通话。", " Canal, binlog ")).isEqualTo("以下是普通话。 本段会提到：Canal, binlog。");
+        assertThat(WhisperApiClient.buildPrompt("以下是普通话。", "")).isEqualTo("以下是普通话。");
+    }
 }
