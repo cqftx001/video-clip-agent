@@ -1,5 +1,8 @@
 package com.videoagent.video;
 
+import org.springframework.transaction.support.TransactionTemplate;
+import com.videoagent.jobs.Jobs;
+import com.videoagent.jobs.JobPools;
 import com.videoagent.media.MediaTools;
 import com.videoagent.transcript.RawSegment;
 import com.videoagent.transcript.SegmentCleaner;
@@ -17,7 +20,7 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 /**
- * The background job. Runs on Spring's @Async thread pool, so the upload request returns at once
+ * The background job. Runs on the bounded media pool, so the upload request returns at once
  * and the page polls GET /api/videos/{id} for the status. No message queue: one machine is enough for
  * a local demo, and the status column in the DB is the single source of truth.
  */
@@ -31,23 +34,28 @@ public class VideoProcessor {
     private final MediaTools mediaTools;
     private final SpeechToText speechToText;
     private final LinkDownloader linkDownloader;
+    private final TransactionTemplate tx;
+    private final Jobs jobs;
 
     public VideoProcessor(VideoAssetRepository videoRepository, TranscriptService transcriptService,
-                          MediaTools mediaTools, SpeechToText speechToText, LinkDownloader linkDownloader) {
+                          MediaTools mediaTools, SpeechToText speechToText, LinkDownloader linkDownloader, TransactionTemplate tx, Jobs jobs) {
         this.videoRepository = videoRepository;
         this.transcriptService = transcriptService;
         this.mediaTools = mediaTools;
         this.speechToText = speechToText;
         this.linkDownloader = linkDownloader;
+        this.tx = tx;
+        this.jobs = jobs;
     }
 
-    @Async
+    @Async(JobPools.MEDIA)
     public void process(Long videoId) {
         VideoAsset video = videoRepository.findById(videoId).orElse(null);
         if (video == null) return;
         long t0 = System.currentTimeMillis();
         try {
             video.setStatus(VideoStatus.PROCESSING);
+            video.setAttempts(video.getAttempts() + 1);
             video.setErrorMessage(null);
             videoRepository.save(video);
 
@@ -92,14 +100,22 @@ public class VideoProcessor {
             if (cleaned.isEmpty()) {
                 throw new IllegalStateException("Transcript is empty after cleaning (" + raw.size() + " raw segments).");
             }
-            int count = transcriptService.replaceSegments(videoId, cleaned);
-
             video.setTranscriptSource(source);
             video.setStatus(VideoStatus.READY);
-            videoRepository.save(video);
+            // One transaction: a crash can never leave a finished transcript on a video that is not READY,
+            // so a resumed job never pays for a transcription that had already succeeded.
+            int count = tx.execute(status -> {
+                int rows = transcriptService.replaceSegments(videoId, cleaned);
+                videoRepository.save(video);
+                return rows;
+            });
             log.info("video {} ready: {} segments from {} in {} ms", videoId, count, source,
                     System.currentTimeMillis() - t0);
         } catch (Exception e) {
+            if (jobs.stopping()) {
+                log.info("video {} interrupted by shutdown, resumes at the next start", videoId);
+                return;
+            }
             log.error("video {} failed", videoId, e);
             video.setStatus(VideoStatus.FAILED);
             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();

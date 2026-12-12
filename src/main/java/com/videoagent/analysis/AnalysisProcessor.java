@@ -1,5 +1,7 @@
 package com.videoagent.analysis;
 
+import com.videoagent.jobs.Jobs;
+import com.videoagent.jobs.JobPools;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.videoagent.AppProperties;
 import com.videoagent.analysis.AnalysisDto.OffTopicDto;
@@ -39,6 +41,7 @@ public class AnalysisProcessor {
     private final FrameObservationRepository observationRepository;
     private final MediaTools mediaTools;
     private final VisionClient vision;
+    private final Jobs jobs;
     private final AppProperties.Agent agentSettings;
     private final Path framesRoot;
 
@@ -46,7 +49,7 @@ public class AnalysisProcessor {
                              VideoAssetRepository videoRepository, TranscriptSegmentRepository segmentRepository,
                              TranscriptAnalyzer analyzer, AppProperties props, ObjectMapper mapper,
                              TransactionTemplate tx, FrameObservationRepository observationRepository,
-                             MediaTools mediaTools, VisionClient vision) {
+                             MediaTools mediaTools, VisionClient vision, Jobs jobs) {
         this.analysisRepository = analysisRepository;
         this.claimRepository = claimRepository;
         this.videoRepository = videoRepository;
@@ -58,6 +61,7 @@ public class AnalysisProcessor {
         this.observationRepository = observationRepository;
         this.mediaTools = mediaTools;
         this.vision = vision;
+        this.jobs = jobs;
         this.agentSettings = props.agent();
         this.framesRoot = framesRoot(props);
     }
@@ -67,12 +71,14 @@ public class AnalysisProcessor {
         return Path.of(props.storageDir()).toAbsolutePath().resolve("frames");
     }
 
-    @Async
+    @Async(JobPools.MODEL)
     public void run(Long analysisId) {
         VideoAnalysis analysis = analysisRepository.findById(analysisId).orElse(null);
         if (analysis == null) return;
         VideoTools tools = null;
         try {
+            analysis.countAttempt();
+            analysisRepository.save(analysis);
             VideoAsset video = videoRepository.findById(analysis.getVideoId()).orElseThrow();
             List<TranscriptSegment> segments = segmentRepository.findByVideoIdOrderBySeq(video.getId());
 
@@ -105,6 +111,10 @@ public class AnalysisProcessor {
                     analysisId, analysis.getMode(), video.getId(), result.claims().size(), result.citationsValid(),
                     result.citationsTotal(), tools == null ? 0 : tools.calls().size(), llmMillis);
         } catch (Exception e) {
+            if (jobs.stopping()) {
+                log.info("analysis {} interrupted by shutdown, resumes at the next start", analysisId);
+                return;
+            }
             log.error("analysis {} failed", analysisId, e);
             analysis.markFailed(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             // Keep the tool log of a failed agent run too: that is exactly the run you want to replay.

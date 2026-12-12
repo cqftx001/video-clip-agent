@@ -1,5 +1,6 @@
 package com.videoagent.video;
 
+import com.videoagent.jobs.Jobs;
 import com.videoagent.AppProperties;
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,6 +27,9 @@ public class VideoService {
 
     private static final Logger log = LoggerFactory.getLogger(VideoService.class);
     private static final Set<String> VIDEO_EXTENSIONS = Set.of("mp4", "m4v", "mov", "webm");
+
+    /** filePath until the whole file is on disk (the file is named after the row's ID). */
+    private static final String FILE_PENDING = "pending";
 
     private final VideoAssetRepository repository;
     private final VideoProcessor processor;
@@ -58,7 +62,7 @@ public class VideoService {
         video.setSource(uri.toString());
         video.setSubtitleUrl(hasSubtitle ? subtitleUrl.trim() : null);
         video.setStatus(VideoStatus.UPLOADED);
-        video.setFilePath("pending");
+        video.setFilePath(FILE_PENDING);
         video = repository.save(video);
 
         Files.createDirectories(storageDir);
@@ -66,7 +70,7 @@ public class VideoService {
         if (hasSubtitle) video.setSubtitlePath(storageDir.resolve(video.getId() + ".srt").toString());
         video = repository.save(video);
 
-        processor.process(video.getId()); // downloads, then the same steps as an upload
+        submit(video); // downloads, then the same steps as an upload
         return video;
     }
 
@@ -113,7 +117,7 @@ public class VideoService {
         video.setLanguage(language == null || language.isBlank() ? null : language);
         video.setContentType(file.getContentType());
         video.setStatus(VideoStatus.UPLOADED);
-        video.setFilePath("pending");
+        video.setFilePath(FILE_PENDING);
         video = repository.save(video);
 
         Files.createDirectories(storageDir);
@@ -127,7 +131,7 @@ public class VideoService {
         }
         video = repository.save(video);
 
-        processor.process(video.getId()); // returns immediately (@Async)
+        submit(video); // returns immediately (@Async)
         return video;
     }
 
@@ -138,8 +142,9 @@ public class VideoService {
         }
         video.setStatus(VideoStatus.UPLOADED);
         video.setErrorMessage(null);
+        video.setAttempts(0);
         video = repository.save(video);
-        processor.process(id);
+        submit(video);
         return video;
     }
 
@@ -152,19 +157,27 @@ public class VideoService {
         return repository.findAllByOrderByIdDesc();
     }
 
-    /**
-     * Jobs live only in memory, so a restart kills any job that was running.
-     * Mark those rows FAILED so the user sees it and can press retry instead of waiting forever.
-     */
+    /** A restart kills running and queued jobs; their rows still say so, and they are started again here. */
     @EventListener(ApplicationReadyEvent.class)
-    public void markInterruptedJobs() {
-        List<VideoAsset> stuck = repository.findByStatusIn(List.of(VideoStatus.UPLOADED, VideoStatus.PROCESSING));
-        for (VideoAsset v : stuck) {
-            v.setStatus(VideoStatus.FAILED);
-            v.setErrorMessage("Interrupted by a server restart, please retry.");
-            repository.save(v);
+    public void resumeInterruptedJobs() {
+        for (VideoAsset v : repository.findByStatusIn(List.of(VideoStatus.UPLOADED, VideoStatus.PROCESSING))) {
+            if (FILE_PENDING.equals(v.getFilePath())) {
+                markFailed(v, "The server restarted during the upload, please upload the file again.");
+                continue;
+            }
+            log.info("resuming video {} after {} attempts", v.getId(), v.getAttempts());
+            Jobs.resume(v.getAttempts(), () -> processor.process(v.getId()), m -> markFailed(v, m));
         }
-        if (!stuck.isEmpty()) log.info("marked {} interrupted jobs as FAILED", stuck.size());
+    }
+
+    private void submit(VideoAsset video) {
+        Jobs.submit(() -> processor.process(video.getId()), m -> markFailed(video, m));
+    }
+
+    private void markFailed(VideoAsset video, String message) {
+        video.setStatus(VideoStatus.FAILED);
+        video.setErrorMessage(message);
+        repository.save(video);
     }
 
     private static void copy(MultipartFile file, Path target) throws IOException {

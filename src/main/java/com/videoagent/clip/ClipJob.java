@@ -1,5 +1,6 @@
 package com.videoagent.clip;
 
+import org.hibernate.annotations.ColumnDefault;
 import com.videoagent.analysis.AnalysisStatus;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -53,6 +54,11 @@ public class ClipJob {
     private long llmMillis;
     private long renderMillis;
 
+    /** How often the job has been started; a restart resumes it until Jobs.MAX_ATTEMPTS. */
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    private int attempts;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -67,6 +73,10 @@ public class ClipJob {
         this.goal = goal == null ? "" : (goal.length() > 500 ? goal.substring(0, 500) : goal);
         this.status = AnalysisStatus.RUNNING;
         this.createdAt = Instant.now();
+    }
+
+    public void countAttempt() {
+        attempts++;
     }
 
     public void markFailed(String message) {
@@ -90,6 +100,7 @@ public class ClipJob {
         this.finishedAt = Instant.now();
     }
 
+    public int getAttempts() { return attempts; }
     public Long getId() { return id; }
     public Long getVideoId() { return videoId; }
     public Long getAnalysisId() { return analysisId; }

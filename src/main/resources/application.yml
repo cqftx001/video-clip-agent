@@ -21,6 +21,11 @@ spring:
       ddl-auto: update
     open-in-view: false
   ai:
+    # The default is 10 attempts with waits up to 3 minutes, which would hold a pool thread for a long time.
+    # 429 (rate limit) is the one client error worth repeating.
+    retry:
+      max-attempts: 3
+      on-http-codes: 429
     # M2 content analysis. Any OpenAI-compatible chat endpoint works.
     # LLM_API_KEY is required for analysis (use any non-empty value for local Ollama).
     openai:
@@ -44,6 +49,15 @@ spring:
 
 app:
   storage-dir: ./data/videos
+  jobs:
+    # Transcribing and clipping (ffmpeg, CPU) / analysis (waiting for the model). A full queue answers 429.
+    # 6 was measured on 16 cores (docs/measurements.md); use fewer on a small server.
+    media-threads: ${MEDIA_THREADS:6}
+    media-queue: 10
+    model-threads: 4
+    model-queue: 20
+    # One model call. Retried like any other failure, so the worst case is about 3 times this.
+    model-timeout: 2m
   ffmpeg-path: ffmpeg
   ffprobe-path: ffprobe
   asr:

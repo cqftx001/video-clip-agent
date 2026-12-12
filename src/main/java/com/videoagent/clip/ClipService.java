@@ -1,5 +1,6 @@
 package com.videoagent.clip;
 
+import com.videoagent.jobs.Jobs;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.videoagent.AppProperties;
@@ -60,7 +61,7 @@ public class ClipService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "a clip is already being made for this video");
         }
         ClipJob job = jobRepository.save(new ClipJob(videoId, targetSeconds * 1000L, goal));
-        processor.run(job.getId());
+        Jobs.submit(() -> processor.run(job.getId()), m -> markFailed(job, m));
         return job;
     }
 
@@ -99,12 +100,15 @@ public class ClipService {
     }
 
     @EventListener(ApplicationReadyEvent.class)
-    public void markInterruptedJobs() {
-        List<ClipJob> stuck = jobRepository.findByStatus(AnalysisStatus.RUNNING);
-        for (ClipJob j : stuck) {
-            j.markFailed("Interrupted by a server restart, please run again.");
-            jobRepository.save(j);
+    public void resumeInterruptedJobs() {
+        for (ClipJob j : jobRepository.findByStatus(AnalysisStatus.RUNNING)) {
+            log.info("resuming clip {} after {} attempts", j.getId(), j.getAttempts());
+            Jobs.resume(j.getAttempts(), () -> processor.run(j.getId()), m -> markFailed(j, m));
         }
-        if (!stuck.isEmpty()) log.info("marked {} interrupted clip jobs as FAILED", stuck.size());
+    }
+
+    private void markFailed(ClipJob job, String message) {
+        job.markFailed(message);
+        jobRepository.save(job);
     }
 }

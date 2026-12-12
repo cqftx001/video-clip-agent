@@ -1,5 +1,6 @@
 package com.videoagent.media;
 
+import java.util.concurrent.CompletableFuture;
 import com.videoagent.AppProperties;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -181,14 +182,15 @@ public class MediaTools {
         return sb.toString();
     }
 
-    private String run(List<String> command, int timeoutSeconds) throws IOException {
+    String run(List<String> command, int timeoutSeconds) throws IOException {
         Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
+        // Reading the output blocks until the process ends, so the time limit has to run beside it.
+        CompletableFuture<Void> killer = CompletableFuture.runAsync(p::destroyForcibly,
+                CompletableFuture.delayedExecutor(timeoutSeconds, TimeUnit.SECONDS));
         try {
             byte[] output = p.getInputStream().readAllBytes();
-            if (!p.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                throw new IOException("timed out: " + command.get(0));
-            }
+            p.waitFor();
+            if (!killer.cancel(false)) throw new IOException("timed out: " + command.get(0));
             String text = new String(output, StandardCharsets.UTF_8);
             if (p.exitValue() != 0) {
                 throw new IOException(command.get(0) + " exited with " + p.exitValue() + ": " + text.strip());

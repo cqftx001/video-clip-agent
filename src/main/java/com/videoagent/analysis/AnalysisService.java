@@ -1,5 +1,6 @@
 package com.videoagent.analysis;
 
+import com.videoagent.jobs.Jobs;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.videoagent.analysis.AnalysisDto.OffTopicDto;
@@ -62,7 +63,7 @@ public class AnalysisService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "an analysis is already running for this video");
         }
         VideoAnalysis analysis = analysisRepository.save(new VideoAnalysis(videoId, m, analyzer.name()));
-        processor.run(analysis.getId());
+        Jobs.submit(() -> processor.run(analysis.getId()), reason -> markFailed(analysis, reason));
         return analysis;
     }
 
@@ -109,14 +110,17 @@ public class AnalysisService {
                 observationRepository.findByAnalysisIdOrderById(a.getId()), toolCalls);
     }
 
-    /** Same idea as M1: a restart kills in-memory jobs, so mark them FAILED instead of RUNNING forever. */
+    /** Same idea as M1: runs cut off by a restart are started again. */
     @EventListener(ApplicationReadyEvent.class)
-    public void markInterruptedRuns() {
-        List<VideoAnalysis> stuck = analysisRepository.findByStatus(AnalysisStatus.RUNNING);
-        for (VideoAnalysis a : stuck) {
-            a.markFailed("Interrupted by a server restart, please run again.");
-            analysisRepository.save(a);
+    public void resumeInterruptedRuns() {
+        for (VideoAnalysis a : analysisRepository.findByStatus(AnalysisStatus.RUNNING)) {
+            log.info("resuming analysis {} after {} attempts", a.getId(), a.getAttempts());
+            Jobs.resume(a.getAttempts(), () -> processor.run(a.getId()), m -> markFailed(a, m));
         }
-        if (!stuck.isEmpty()) log.info("marked {} interrupted analyses as FAILED", stuck.size());
+    }
+
+    private void markFailed(VideoAnalysis analysis, String message) {
+        analysis.markFailed(message);
+        analysisRepository.save(analysis);
     }
 }

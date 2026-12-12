@@ -1,5 +1,6 @@
 package com.videoagent.video;
 
+import org.hibernate.annotations.ColumnDefault;
 import jakarta.persistence.*;
 import java.time.Instant;
 
@@ -46,6 +47,11 @@ public class VideoAsset {
     /** "srt" or "asr:<model>", so we know how the transcript was produced. */
     private String transcriptSource;
 
+    /** How often the job has been started; a restart resumes it until Jobs.MAX_ATTEMPTS. */
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    private int attempts;
+
     @Column(length = 1000)
     private String errorMessage;
 
@@ -87,6 +93,8 @@ public class VideoAsset {
     public void setStatus(VideoStatus status) { this.status = status; }
     public String getTranscriptSource() { return transcriptSource; }
     public void setTranscriptSource(String transcriptSource) { this.transcriptSource = transcriptSource; }
+    public int getAttempts() { return attempts; }
+    public void setAttempts(int attempts) { this.attempts = attempts; }
     public String getErrorMessage() { return errorMessage; }
     public void setErrorMessage(String errorMessage) { this.errorMessage = errorMessage; }
     public Instant getCreatedAt() { return createdAt; }

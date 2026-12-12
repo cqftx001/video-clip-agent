@@ -1,5 +1,6 @@
 package com.videoagent.analysis;
 
+import org.hibernate.annotations.ColumnDefault;
 import jakarta.persistence.*;
 import java.time.Instant;
 
@@ -63,6 +64,11 @@ public class VideoAnalysis {
     @Lob
     private String toolLogJson;
 
+    /** How often the job has been started; a restart resumes it until Jobs.MAX_ATTEMPTS. */
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    private int attempts;
+
     @Column(nullable = false)
     private Instant createdAt;
 
@@ -77,6 +83,10 @@ public class VideoAnalysis {
         this.model = model;
         this.status = AnalysisStatus.RUNNING;
         this.createdAt = Instant.now();
+    }
+
+    public void countAttempt() {
+        attempts++;
     }
 
     public void markFailed(String message) {
@@ -107,6 +117,7 @@ public class VideoAnalysis {
         this.toolLogJson = toolLogJson;
     }
 
+    public int getAttempts() { return attempts; }
     public Long getId() { return id; }
     public Long getVideoId() { return videoId; }
     public AnalysisStatus getStatus() { return status; }

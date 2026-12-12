@@ -1,5 +1,7 @@
 package com.videoagent.clip;
 
+import com.videoagent.jobs.Jobs;
+import com.videoagent.jobs.JobPools;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.videoagent.AppProperties;
@@ -49,6 +51,7 @@ public class ClipProcessor {
     private final ClaimRepository claimRepository;
     private final ClipPlanner planner;
     private final MediaTools mediaTools;
+    private final Jobs jobs;
     private final ObjectMapper mapper;
     private final AppProperties.Clip settings;
     private final Path clipsRoot;
@@ -56,7 +59,7 @@ public class ClipProcessor {
     public ClipProcessor(ClipJobRepository jobRepository, VideoAssetRepository videoRepository,
                          TranscriptSegmentRepository segmentRepository, VideoAnalysisRepository analysisRepository,
                          ClaimRepository claimRepository, ClipPlanner planner, MediaTools mediaTools,
-                         ObjectMapper mapper, AppProperties props) {
+                         ObjectMapper mapper, AppProperties props, Jobs jobs) {
         this.jobRepository = jobRepository;
         this.videoRepository = videoRepository;
         this.segmentRepository = segmentRepository;
@@ -64,6 +67,7 @@ public class ClipProcessor {
         this.claimRepository = claimRepository;
         this.planner = planner;
         this.mediaTools = mediaTools;
+        this.jobs = jobs;
         this.mapper = mapper;
         this.settings = props.clip();
         this.clipsRoot = clipsRoot(props);
@@ -74,11 +78,13 @@ public class ClipProcessor {
         return Path.of(props.storageDir()).toAbsolutePath().resolve("clips");
     }
 
-    @Async
+    @Async(JobPools.MEDIA)
     public void run(Long jobId) {
         ClipJob job = jobRepository.findById(jobId).orElse(null);
         if (job == null) return;
         try {
+            job.countAttempt();
+            jobRepository.save(job);
             VideoAsset video = videoRepository.findById(job.getVideoId()).orElseThrow();
             Path source = Path.of(video.getFilePath());
             List<TranscriptSegment> segments = segmentRepository.findByVideoIdOrderBySeq(video.getId());
@@ -128,6 +134,10 @@ public class ClipProcessor {
             log.info("clip {} of video {} done: {} pieces, {} ms (target {} ms), llm {} ms",
                     jobId, video.getId(), pieces.size(), total, job.getTargetMs(), llmMillis);
         } catch (Exception e) {
+            if (jobs.stopping()) {
+                log.info("clip {} interrupted by shutdown, resumes at the next start", jobId);
+                return;
+            }
             log.error("clip {} failed", jobId, e);
             job.markFailed(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
             jobRepository.save(job);

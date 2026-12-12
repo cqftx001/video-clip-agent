@@ -51,4 +51,12 @@ class MediaToolsTest {
         assertThat(pauses.get(3)).containsExactly(34_000, 36_000);
         assertThat(MediaTools.pausesBetween(speech, 36_000L, 400)).hasSize(3); // the 0.32 s gap is too short
     }
+
+    @Test
+    void aHungProcessIsKilledAtTheTimeLimit() {
+        long t0 = System.currentTimeMillis();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new MediaTools(null).run(List.of("sleep", "30"), 1))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("timed out");
+        assertThat(System.currentTimeMillis() - t0).isLessThan(5000);
+    }
 }

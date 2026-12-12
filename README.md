@@ -209,8 +209,8 @@ Spring AI 负责工具循环：模型要调工具 → 执行 Java 方法 → 结
 
 - **句段用稳定 ID，模型只引用 ID，不写时间。** 时间由程序从 ID 查出来，所以“引用是否存在、是否越界”可以用代码校验，模型编不出不存在的时间戳。
   *Segments get stable IDs; the LLM cites IDs and the program resolves them to time ranges, so citation validity is checked by code, not trusted from the model.*
-- **@Async + 数据库状态字段，不引入 MQ / 独立 worker。** 单机演示足够；状态在 DB 里，重启时把卡住的任务标成 FAILED，用户点重试。
-  *One machine is enough for a demo; the DB status column is the single source of truth, and jobs interrupted by a restart are marked FAILED so they can be retried.*
+- **两个有界线程池 + 数据库状态字段，不引入 MQ / 独立 worker。** 剪辑和转写用媒体池，分析用模型池，互不阻塞；队列满了返回 429。重启后没做完的任务自动续跑，最多启动 3 次。只支持单实例。实测见 [docs/measurements.md](docs/measurements.md)。
+  *Two bounded pools keep analysis from waiting behind video work; a full queue answers 429. Jobs cut off by a restart are resumed (at most 3 starts). Single instance only.*
 - **有字幕先用字幕，没有才调云端 ASR。** 省钱、可离线测试；转写服务藏在 `SpeechToText` 接口后面，换供应商只改一个类。
   *Subtitles first, cloud ASR only as fallback; the provider sits behind a small interface so it can be swapped or faked in tests.*
 - **先抽小体积音频再上传。** Whisper 接口单文件上限 25 MB，单声道 32 kbps 一小时约 14 MB。
