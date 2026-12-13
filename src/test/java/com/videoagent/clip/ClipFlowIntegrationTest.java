@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
-        "spring.datasource.url=jdbc:h2:mem:cliptest;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:tc:pgvector:pg16:///cliptest",
         "app.storage-dir=target/test-videos-clip",
         "app.asr.api-key="
 })

@@ -2,7 +2,7 @@
 
 上传一段中文演讲 / 课程 / 技术分享视频，得到带时间戳的逐字稿；后续里程碑在此基础上生成可点击回看的总结、观点与证据，以及按时长的原声精剪。
 
-技术栈：Java 21 · Spring Boot 3.3 · Spring Data JPA · H2（文件库）· FFmpeg · OpenAI 兼容语音转写接口 · 原生 HTML/JS 页面。
+技术栈：Java 21 · Spring Boot 3.3 · Spring Data JPA · PostgreSQL 16（pgvector 镜像）· Flyway · FFmpeg · OpenAI 兼容语音转写接口 · 原生 HTML/JS 页面。
 M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析；M3 加了链接导入，以及能查上下文、按需抽帧看图的 Agent 模式。
 
 ## 界面
@@ -25,12 +25,15 @@ M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析；M3 加了链接�
 
 ## 本地运行
 
-需要：JDK 21、Maven 3.9、ffmpeg / ffprobe（macOS：`brew install ffmpeg`）。
+需要：JDK 21、Maven 3.9、Docker、ffmpeg / ffprobe（macOS：`brew install ffmpeg`）。
 
 ```bash
+docker compose up -d      # PostgreSQL，第一次启动时自动建表
 mvn spring-boot:run
 # 打开 http://localhost:8080
 ```
+
+`mvn test` 会用 Testcontainers 自动启动临时的 PostgreSQL，只需要 Docker 在运行。
 
 不需要任何密钥就能演示：上传视频时同时选一个 `.srt` 字幕文件即可。
 
@@ -88,7 +91,9 @@ export VISION_MODEL=qwen3-vl-plus               # 默认值。百炼：qwen3-vl-
 
 百炼（通义）示例：`LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode`，`LLM_MODEL=qwen-plus`，`VISION_MODEL=qwen3-vl-plus`。
 
-数据存在 `./data/`（H2 数据库 + 视频文件 + Agent 截的画面），重启不丢。
+数据库用 `docker compose up -d` 启动（本机 15437 端口，数据在 Docker 卷里）；视频文件和 Agent 截的画面存在 `./data/videos/`。重启不丢。
+
+表结构由 Flyway 管理（`src/main/resources/db/migration`），Hibernate 只校验不建表；改表要新加一个 `V2__xxx.sql`，不要改已有的文件。
 
 ## 处理流程（M1）
 

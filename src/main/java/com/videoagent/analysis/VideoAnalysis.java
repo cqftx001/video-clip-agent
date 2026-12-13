@@ -9,7 +9,7 @@ import java.time.Instant;
  * and the baseline (transcript-only) can later be compared with the agent version (M3).
  */
 @Entity
-@Table(name = "analysis", indexes = @Index(columnList = "videoId"))
+@Table(name = "analysis")
 public class VideoAnalysis {
 
     @Id
@@ -34,14 +34,14 @@ public class VideoAnalysis {
     private String oneLiner;
 
     /** Full summary with inline [S0012] citations (only valid ones are kept). */
-    @Lob
+    @Column(columnDefinition = "text")
     private String summary;
 
     /**
      * Off-topic ranges (intro, ad, lyrics …) as a JSON string. Only displayed for now (and used by M4
      * clipping as "cut this"), never queried, so a JSON column is enough.
      */
-    @Lob
+    @Column(columnDefinition = "text")
     private String offTopicJson;
 
     // Citation check results, so "citation validity" is a number we can report per run.
@@ -61,7 +61,7 @@ public class VideoAnalysis {
     private int toolCallCount;
     private int frameCount;
 
-    @Lob
+    @Column(columnDefinition = "text")
     private String toolLogJson;
 
     /** How often the job has been started; a restart resumes it until Jobs.MAX_ATTEMPTS. */

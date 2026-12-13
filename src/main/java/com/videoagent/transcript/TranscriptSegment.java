@@ -8,9 +8,7 @@ import jakarta.persistence.*;
  * the program turns that ID back into a time range, the model never writes timestamps.
  */
 @Entity
-@Table(name = "transcript_segment",
-        uniqueConstraints = @UniqueConstraint(columnNames = {"videoId", "segKey"}),
-        indexes = @Index(columnList = "videoId, seq"))
+@Table(name = "transcript_segment")
 public class TranscriptSegment {
 
     @Id

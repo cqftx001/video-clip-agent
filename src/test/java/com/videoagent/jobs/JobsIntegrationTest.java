@@ -39,7 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
 /** Full queues, restarts and stuck model calls, with one media thread and a queue of one. */
 @SpringBootTest
 @TestPropertySource(properties = {
-        "spring.datasource.url=jdbc:h2:mem:jobstest;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:tc:pgvector:pg16:///jobstest",
         "app.storage-dir=target/test-videos-jobs",
         "app.jobs.media-threads=1",
         "app.jobs.media-queue=1",

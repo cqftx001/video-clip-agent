@@ -10,7 +10,7 @@ import java.util.List;
  * it is always loaded and saved together with its claim.
  */
 @Entity
-@Table(name = "claim", indexes = @Index(columnList = "analysisId, seq"))
+@Table(name = "claim")
 public class Claim {
 
     @Id

@@ -7,7 +7,7 @@ import jakarta.persistence.*;
  * Frame images live on disk at {storage}/frames/{analysisId}/{key}_{n}.jpg, so only the times are stored.
  */
 @Entity
-@Table(name = "frame_observation", indexes = @Index(columnList = "analysisId"))
+@Table(name = "frame_observation")
 public class FrameObservation {
 
     @Id

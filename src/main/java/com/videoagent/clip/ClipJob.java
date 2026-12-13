@@ -10,7 +10,7 @@ import java.time.Instant;
  * versions stay and can be compared. Same @Async + status column pattern as uploads and analyses.
  */
 @Entity
-@Table(name = "clip_job", indexes = @Index(columnList = "videoId"))
+@Table(name = "clip_job")
 public class ClipJob {
 
     @Id
@@ -33,16 +33,10 @@ public class ClipJob {
     private AnalysisStatus status;
 
     /** The kept pieces (IDs, planned and snapped times, reason) as JSON; only displayed, never queried. */
-    @Lob
+    @Column(columnDefinition = "text")
     private String piecesJson;
 
     private long totalMs;
-
-    /**
-     * Unused since planning became "score + knapsack" (no revision round). Kept because databases created by
-     * the first M4 version have it as NOT NULL and ddl-auto=update never drops columns; always 0.
-     */
-    private int revisions;
 
     /** Notes on the plan, e.g. unknown IDs or "only 70% of the target used"; shown as a warning. */
     @Column(length = 1000)
