@@ -7,12 +7,12 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header><a href="/">视频理解与精剪 Agent</a><span class="muted">讲话类视频 → 带原文证据的总结 → 指定时长的原声精剪</span></header>
+<header><a href="/">视频理解与精剪 Agent</a><a href="library.html">素材库</a><span class="muted">讲话类视频 → 带原文证据的总结 → 指定时长的原声精剪</span></header>
 <main>
   <div class="card">
     <h3 style="margin-top:0">我的视频</h3>
     <table>
-      <thead><tr><th>ID</th><th>标题</th><th>时长</th><th>语言</th><th>状态</th><th>转写来源</th><th></th></tr></thead>
+      <thead><tr><th>ID</th><th>标题</th><th>时长</th><th>语言</th><th>状态</th><th>转写来源</th><th>素材库</th></tr></thead>
       <tbody id="videoRows"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
     </table>
   </div>
@@ -59,7 +59,8 @@
 const rows = document.getElementById('videoRows');
 
 async function loadList() {
-  const videos = await getJson('/api/videos');
+  const [videos, library] = await Promise.all([getJson('/api/videos'), getJson('/api/library')]);
+  const inLibrary = Object.fromEntries(library.map(l => [l.videoId, l]));
   if (videos.length === 0) {
     rows.innerHTML = '<tr><td colspan="7" class="muted">还没有视频，点下面“添加视频”。</td></tr>';
     document.getElementById('addBox').open = true;
@@ -73,11 +74,36 @@ async function loadList() {
       <td>${({ zh: '中文', en: '英文', auto: '自动' })[v.language] || ''}</td>
       <td><span class="status ${v.status}">${v.status}</span></td>
       <td>${v.transcriptSource ? escapeHtml(v.transcriptSource) : ''}</td>
-      <td>${v.status === 'FAILED' ? `<span class="error" title="${escapeHtml(v.errorMessage || '')}">失败</span>` : ''}</td>
+      <td>${v.status === 'FAILED' ? `<span class="error" title="${escapeHtml(v.errorMessage || '')}">转写失败</span>` : libraryCell(v, inLibrary[v.id])}</td>
     </tr>`).join('');
   // Keep refreshing while something is still being processed.
-  if (videos.some(v => v.status === 'UPLOADED' || v.status === 'PROCESSING')) setTimeout(loadList, 2000);
+  if (videos.some(v => v.status === 'UPLOADED' || v.status === 'PROCESSING') || library.some(l => l.status === 'RUNNING')) {
+    setTimeout(loadList, 2000);
+  }
 }
+
+function libraryCell(v, entry) {
+  if (v.status !== 'READY') return '';
+  if (!entry) return `<button class="small" data-add="${v.id}">加入</button>`;
+  if (entry.status === 'RUNNING') return '<span class="muted">分段中…</span>';
+  if (entry.status === 'FAILED') {
+    return `<button class="small" data-add="${v.id}" title="${escapeHtml(entry.errorMessage || '')}">失败，重试</button>`;
+  }
+  return `已加入 <button class="small plain" data-remove="${v.id}">移除</button>`;
+}
+
+rows.addEventListener('click', async (e) => {
+  const { add, remove } = e.target.dataset;
+  if (!add && !remove) return;
+  e.target.disabled = true;
+  try {
+    const res = await fetch(`/api/videos/${add || remove}/library`, { method: add ? 'POST' : 'DELETE' });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || 'HTTP ' + res.status);
+  } catch (err) {
+    alert(err.message);
+  }
+  loadList();
+});
 
 document.getElementById('uploadForm').addEventListener('submit', async (e) => {
   e.preventDefault();

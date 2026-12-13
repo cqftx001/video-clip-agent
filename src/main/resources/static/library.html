@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>素材库</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><a href="/">视频理解与精剪 Agent</a><a href="library.html">素材库</a></header>
+<main>
+  <div class="card">
+    <form id="searchForm">
+      <input name="q" maxlength="200" placeholder="想找什么内容？例如：高温能不能杀死有害的东西" required autofocus>
+      <button type="submit">搜索</button>
+    </form>
+    <p id="info" class="muted"></p>
+    <div id="hits"></div>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+const form = document.getElementById('searchForm'), info = document.getElementById('info'), hits = document.getElementById('hits');
+
+getJson('/api/library').then(all => {
+  const ready = all.filter(l => l.status === 'DONE').length;
+  info.textContent = ready ? `素材库里有 ${ready} 个视频。` : '素材库是空的，先在首页把视频加入素材库。';
+}).catch(err => info.textContent = err.message);
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  info.textContent = '搜索中…';
+  try {
+    const found = await getJson('/api/library/search?q=' + encodeURIComponent(form.q.value.trim()));
+    info.textContent = found.length ? '按相关程度排序。点标题从那一段开始看，点原文展开。' : '没有找到。';
+    hits.innerHTML = found.map(c => `
+      <div class="hit">
+        <a href="video.html?id=${c.videoId}#${c.fromKey}-${c.toKey}">${escapeHtml(c.summary || c.text.slice(0, 40))}</a>
+        <div class="muted">${escapeHtml(c.videoTitle)} · ${formatMs(c.startMs)} – ${formatMs(c.endMs)}</div>
+        <p>${escapeHtml(c.text)}</p>
+      </div>`).join('');
+  } catch (err) {
+    info.textContent = '搜索失败：' + err.message;
+  }
+});
+hits.addEventListener('click', e => { if (e.target.tagName === 'P') e.target.classList.toggle('open'); });
+</script>
+</body>
+</html>

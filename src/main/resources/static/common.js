@@ -15,8 +15,9 @@ async function getJson(url, options) {
   return body;
 }
 
+// Also safe inside a quoted attribute (title="...").
 function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
-  return div.innerHTML;
+  return div.innerHTML.replaceAll('"', '&quot;');
 }
