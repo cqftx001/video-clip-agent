@@ -25,19 +25,22 @@ public class MaterialTools {
 
     private final LibrarySearch search;
     private final ChunkStore store;
+    /** The videos the user picked; null = the whole library. The model never sees or sets this. */
+    private final List<Long> videoIds;
     private final Map<Long, Row> seen = new LinkedHashMap<>();
     private final List<ToolCall> calls = new ArrayList<>();
     private int searches;
     private int contexts;
 
-    public MaterialTools(LibrarySearch search, ChunkStore store) {
+    public MaterialTools(LibrarySearch search, ChunkStore store, List<Long> videoIds) {
         this.search = search;
         this.store = store;
+        this.videoIds = videoIds;
     }
 
     /** The search with the topic itself, made by the program in both modes; not counted as a tool call. */
     public String firstSearch(String topic, int limit) {
-        return show(search.search(topic, LibrarySearch.Mode.HYBRID, limit));
+        return show(search.search(topic, LibrarySearch.Mode.HYBRID, limit, videoIds));
     }
 
     @Tool(name = "searchLibrary", description = "在素材库里搜索片段。返回若干行“片段编号｜来源视频｜总结｜原文开头”。")
@@ -51,7 +54,7 @@ public class MaterialTools {
             result = "搜索次数已用完（最多 " + MAX_SEARCHES + " 次），请直接总结。";
         } else {
             result = show(search.search(query.length() > 200 ? query.substring(0, 200) : query.strip(),
-                    LibrarySearch.Mode.HYBRID, RESULTS));
+                    LibrarySearch.Mode.HYBRID, RESULTS, videoIds));
         }
         calls.add(new ToolCall("searchLibrary", query, result, System.currentTimeMillis() - t0));
         return result;

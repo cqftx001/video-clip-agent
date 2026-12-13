@@ -65,19 +65,21 @@ public class ChunkStore {
         return jdbc.sql(SELECT + "where c.id in (:ids)").param("ids", ids).query(Row.class).list();
     }
 
-    /** Closest in meaning first (cosine distance). */
-    public List<Long> byMeaning(float[] query, int limit) {
+    /** Closest in meaning first (cosine distance). videoIds = null searches the whole library. */
+    public List<Long> byMeaning(float[] query, List<Long> videoIds, int limit) {
         return jdbc.sql("""
                 select id from library_chunk where embedding is not null
+                and (cast(:videos as bigint[]) is null or video_id = any (cast(:videos as bigint[])))
                 order by embedding <=> cast(:query as vector), id limit :limit
-                """).param("query", literal(query)).param("limit", limit).query(Long.class).list();
+                """).param("query", literal(query)).param("videos", array(videoIds)).param("limit", limit)
+                .query(Long.class).list();
     }
 
     /**
      * Chunks that share terms with the query. Each shared term counts ln(1 + chunks / chunks with this term),
      * so a rare term (寄生) weighs more than one that is everywhere (一个).
      */
-    public List<Long> byTerms(String query, int limit) {
+    public List<Long> byTerms(String query, List<Long> videoIds, int limit) {
         String[] terms = Terms.of(query).toArray(String[]::new);
         if (terms.length == 0) return List.of();
         return jdbc.sql("""
@@ -85,13 +87,18 @@ public class ChunkStore {
                     select c.id, t.term
                     from library_chunk c cross join lateral unnest(c.terms) as t (term)
                     where c.terms && cast(:terms as text[]) and t.term = any (cast(:terms as text[]))
+                    and (cast(:videos as bigint[]) is null or c.video_id = any (cast(:videos as bigint[])))
                 ), weight as (
                     select term, ln(1 + (select count(*) from library_chunk where terms is not null)::float / count(*)) as w
                     from hit group by term
                 )
                 select hit.id from hit join weight using (term)
                 group by hit.id order by sum(w) desc, hit.id limit :limit
-                """).param("terms", terms).param("limit", limit).query(Long.class).list();
+                """).param("terms", terms).param("videos", array(videoIds)).param("limit", limit).query(Long.class).list();
+    }
+
+    private static Long[] array(List<Long> ids) {
+        return ids == null ? null : ids.toArray(Long[]::new);
     }
 
     private static String literal(float[] vector) {

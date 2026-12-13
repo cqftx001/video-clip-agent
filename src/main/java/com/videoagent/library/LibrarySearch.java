@@ -29,8 +29,13 @@ public class LibrarySearch {
     }
 
     public List<ChunkStore.Row> search(String query, Mode mode, int limit) {
-        List<Long> byMeaning = mode == Mode.TERMS ? List.of() : store.byMeaning(embeddings.embed(query), CANDIDATES);
-        List<Long> byTerms = mode == Mode.MEANING ? List.of() : store.byTerms(query, CANDIDATES);
+        return search(query, mode, limit, null);
+    }
+
+    /** videoIds = null searches the whole library. */
+    public List<ChunkStore.Row> search(String query, Mode mode, int limit, List<Long> videoIds) {
+        List<Long> byMeaning = mode == Mode.TERMS ? List.of() : store.byMeaning(embeddings.embed(query), videoIds, CANDIDATES);
+        List<Long> byTerms = mode == Mode.MEANING ? List.of() : store.byTerms(query, videoIds, CANDIDATES);
         List<Long> ids = fuse(byMeaning, byTerms).stream().limit(limit).toList();
         return store.byIds(ids).stream().sorted(Comparator.comparingInt(r -> ids.indexOf(r.id()))).toList();
     }

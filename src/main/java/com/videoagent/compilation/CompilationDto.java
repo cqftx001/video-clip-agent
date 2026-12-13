@@ -7,7 +7,7 @@ import java.time.Instant;
 import java.util.List;
 
 /** found is null while the search runs. URLs are only set once there is a video. */
-public record CompilationDto(Long id, String topic, Compilation.Mode mode, Long targetMs, AnalysisStatus status,
+public record CompilationDto(Long id, String topic, Compilation.Mode mode, Long targetMs, List<Long> videoIds, AnalysisStatus status,
                              List<Found> found, List<Piece> pieces, List<ToolCall> toolCalls, String note,
                              String errorMessage, long totalMs, long findMillis, long renderMillis,
                              String videoUrl, String vttUrl, String srtUrl, Instant createdAt) {

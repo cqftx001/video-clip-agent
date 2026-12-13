@@ -22,7 +22,8 @@ import org.springframework.stereotype.Component;
 public class CompilationFinder {
 
     private static final Logger log = LoggerFactory.getLogger(CompilationFinder.class);
-    private static final int FIRST_RESULTS = 10;
+    /** Measured: with 10 results a search finds 72% of the parts about broad topics, with 20 it finds 91% (docs/measurements.md). */
+    private static final int FIRST_RESULTS = 20;
 
     private final CompilationRepository compilations;
     private final LibrarySearch search;
@@ -52,7 +53,7 @@ public class CompilationFinder {
             c.countAttempt();
             compilations.save(c);
 
-            MaterialTools tools = new MaterialTools(search, store);
+            MaterialTools tools = new MaterialTools(search, store, c.getVideoIds());
             String first = tools.firstSearch(c.getTopic(), FIRST_RESULTS);
             List<String> notes = new ArrayList<>();
             if (c.getMode() == Compilation.Mode.AGENT && !tools.seen().isEmpty()) {

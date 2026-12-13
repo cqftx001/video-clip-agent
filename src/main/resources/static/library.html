@@ -23,9 +23,10 @@
     <form id="makeForm" class="clip-form">
       <input name="topic" maxlength="200" placeholder="合集主题，例如：吃出来的病" required>
       <label>最长 <input name="seconds" type="number" min="10" max="600" value="90" required> 秒</label>
-      <label title="Agent：模型换不同的说法多搜几次，找得更全，也更慢"><input name="agent" type="checkbox" checked> 让 Agent 多搜几次</label>
+      <label title="模型换不同的说法多搜几次：大主题找得更全，但更慢，也更容易混进沾边的内容"><input name="agent" type="checkbox"> 让 Agent 多搜几次</label>
       <button type="submit">找素材并剪辑</button>
     </form>
+    <details id="scope" hidden><summary>只用部分视频（默认用整个素材库）</summary></details>
     <select id="picker" hidden></select>
     <div id="made"></div>
   </div>
@@ -34,9 +35,13 @@
 <script>
 const form = document.getElementById('searchForm'), info = document.getElementById('info'), hits = document.getElementById('hits');
 
-getJson('/api/library').then(all => {
-  const ready = all.filter(l => l.status === 'DONE').length;
-  info.textContent = ready ? `素材库里有 ${ready} 个视频。` : '素材库是空的，先在首页把视频加入素材库。';
+const scope = document.getElementById('scope');
+Promise.all([getJson('/api/library'), getJson('/api/videos')]).then(([all, videos]) => {
+  const ready = all.filter(l => l.status === 'DONE').map(l => l.videoId);
+  info.textContent = ready.length ? `素材库里有 ${ready.length} 个视频。` : '素材库是空的，先在首页把视频加入素材库。';
+  scope.hidden = ready.length < 2;
+  scope.insertAdjacentHTML('beforeend', videos.filter(v => ready.includes(v.id)).map(v =>
+    `<label class="scope-video"><input type="checkbox" value="${v.id}"> ${escapeHtml(v.title)}</label>`).join(''));
 }).catch(err => info.textContent = err.message);
 
 form.addEventListener('submit', async (e) => {
@@ -117,7 +122,8 @@ makeForm.addEventListener('submit', async (e) => {
     const c = await getJson('/api/compilations', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ topic: makeForm.topic.value, targetSeconds: Number(makeForm.seconds.value),
-                             mode: makeForm.agent.checked ? 'AGENT' : 'ONCE' })
+                             mode: makeForm.agent.checked ? 'AGENT' : 'ONCE',
+                             videoIds: [...scope.querySelectorAll('input:checked')].map(i => Number(i.value)) })
     });
     shown = c.id;
     await loadMade();

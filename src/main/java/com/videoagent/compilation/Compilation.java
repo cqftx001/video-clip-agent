@@ -3,6 +3,9 @@ package com.videoagent.compilation;
 import com.videoagent.analysis.AnalysisStatus;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.List;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 /**
  * "Cut everything in the library about this topic into one video." The job has two steps in two pools:
@@ -29,6 +32,10 @@ public class Compilation {
 
     /** null = only find the material. */
     private Long targetMs;
+
+    /** Only use these videos; null = the whole library. */
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    private List<Long> videoIds;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -63,10 +70,11 @@ public class Compilation {
     protected Compilation() {
     }
 
-    public Compilation(String topic, Mode mode, Long targetMs) {
+    public Compilation(String topic, Mode mode, Long targetMs, List<Long> videoIds) {
         this.topic = topic;
         this.mode = mode;
         this.targetMs = targetMs;
+        this.videoIds = videoIds;
         this.status = AnalysisStatus.RUNNING;
         this.createdAt = Instant.now();
     }
@@ -109,6 +117,7 @@ public class Compilation {
     public String getTopic() { return topic; }
     public Mode getMode() { return mode; }
     public Long getTargetMs() { return targetMs; }
+    public List<Long> getVideoIds() { return videoIds; }
     public AnalysisStatus getStatus() { return status; }
     public int getAttempts() { return attempts; }
     public String getFoundJson() { return foundJson; }

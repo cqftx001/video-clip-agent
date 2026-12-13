@@ -29,8 +29,10 @@ def main():
     p.add_argument("--save")
     p.add_argument("--load")
     p.add_argument("--modes", default="ONCE,AGENT")
+    p.add_argument("--only", help="question ids, e.g. Q17,Q18")
     a = p.parse_args()
-    gold = {q["id"]: q for q in json.loads(pathlib.Path(a.gold).read_text(encoding="utf8"))}
+    gold = {q["id"]: q for q in json.loads(pathlib.Path(a.gold).read_text(encoding="utf8"))
+            if not a.only or q["id"] in a.only.split(",")}
     if a.load:
         runs = json.loads(pathlib.Path(a.load).read_text(encoding="utf8"))
     else:

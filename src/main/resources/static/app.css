@@ -111,3 +111,4 @@ button.plain { background: none; color: #57606a; border-color: #d0d7de; }
 #made { font-size: 14px; line-height: 1.6; }
 #made a { color: #0969da; text-decoration: none; }
 #made .clip-video { max-height: 420px; }
+.scope-video { display: block; margin: 6px 0; }

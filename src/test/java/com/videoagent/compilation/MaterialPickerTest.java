@@ -21,7 +21,7 @@ class MaterialPickerTest {
     }
 
     private static Score score(long id, int score, Long sameAs) {
-        return new Score(id, score, "理由", sameAs);
+        return new Score(id, "理由", score, sameAs);
     }
 
     @Test

@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/compilations")
 public class CompilationController {
 
-    public record Request(String topic, Integer targetSeconds, Compilation.Mode mode) {
+    public record Request(String topic, Integer targetSeconds, Compilation.Mode mode, List<Long> videoIds) {
     }
 
     private final CompilationService service;
@@ -25,7 +25,7 @@ public class CompilationController {
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     public CompilationDto start(@RequestBody Request r) {
-        return service.toDto(service.start(r.topic(), r.targetSeconds(), r.mode()));
+        return service.toDto(service.start(r.topic(), r.targetSeconds(), r.mode(), r.videoIds()));
     }
 
     @GetMapping

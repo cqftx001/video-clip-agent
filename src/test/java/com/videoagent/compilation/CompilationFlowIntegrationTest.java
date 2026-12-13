@@ -103,7 +103,9 @@ class CompilationFlowIntegrationTest {
         v.setDurationMs(6000L);
         videos.save(v);
         transcripts.replaceSegments(v.getId(), List.of(new RawSegment(0, 3000, first), new RawSegment(3000, 6000, second)));
-        indexes.save(new LibraryIndex(v.getId()));
+        LibraryIndex index = new LibraryIndex(v.getId());
+        index.markDone("");
+        indexes.save(index);
         store.replace(v.getId(), List.of(new Chunk("S0001", "S0001", 0, 3000, Chunk.CONTENT, first, first),
                 new Chunk("S0002", "S0002", 3000, 6000, Chunk.CONTENT, second, second)), List.of(vector(), vector()));
         return v.getId();
@@ -138,10 +140,10 @@ class CompilationFlowIntegrationTest {
             return "库里没有讲细菌。";
         });
         when(model.score(anyString())).thenReturn(new ScoreDraft(List.of(
-                new Score(partId(heat, 1), 3, "直接回答", null), new Score(partId(cave, 2), 2, "例外", null),
-                new Score(partId(cave, 1), 0, "无关", null), new Score(987654L, 3, "编的", null))));
+                new Score(partId(heat, 1), "直接回答", 3, null), new Score(partId(cave, 2), "例外", 2, null),
+                new Score(partId(cave, 1), "无关", 0, null), new Score(987654L, "编的", 3, null))));
 
-        JsonNode c = finished("{\"topic\":\"高温能杀死什么\",\"targetSeconds\":10}");
+        JsonNode c = finished("{\"topic\":\"高温能杀死什么\",\"targetSeconds\":10,\"mode\":\"AGENT\"}");
         assertThat(c.get("mode").asText()).isEqualTo("AGENT");
         assertThat(c.get("found")).hasSize(2);
         assertThat(c.get("toolCalls")).hasSize(1);
@@ -162,7 +164,7 @@ class CompilationFlowIntegrationTest {
 
     @Test
     void nothingIsCutWhenNothingFits() throws Exception {
-        when(model.score(anyString())).thenReturn(new ScoreDraft(List.of(new Score(partId(heat, 1), 1, "沾边", null))));
+        when(model.score(anyString())).thenReturn(new ScoreDraft(List.of(new Score(partId(heat, 1), "沾边", 1, null))));
         JsonNode c = finished("{\"topic\":\"猫为什么怕水\",\"targetSeconds\":60,\"mode\":\"ONCE\"}");
         assertThat(c.get("found")).isEmpty();
         assertThat(c.get("videoUrl").isNull()).isTrue();
@@ -172,16 +174,28 @@ class CompilationFlowIntegrationTest {
 
     @Test
     void aRestartDuringTheCutDoesNotSearchAgain() throws Exception {
-        when(model.score(anyString())).thenReturn(new ScoreDraft(List.of(new Score(partId(heat, 1), 3, "好", null))));
+        when(model.score(anyString())).thenReturn(new ScoreDraft(List.of(new Score(partId(heat, 1), "好", 3, null))));
         JsonNode done = finished("{\"topic\":\"高温\",\"targetSeconds\":10,\"mode\":\"ONCE\"}");
 
-        Compilation killed = new Compilation("高温", Compilation.Mode.ONCE, 10_000L); // what a killed server leaves behind
+        Compilation killed = new Compilation("高温", Compilation.Mode.ONCE, 10_000L, null); // what a killed server leaves behind
         killed.recordFound(compilations.findById(done.get("id").asLong()).orElseThrow().getFoundJson(), "[]", null, 5);
         compilations.save(killed);
         clearInvocations(model);
         service.resumeInterruptedJobs();
         assertThat(finished(killed.getId()).get("pieces")).hasSize(1);
         verify(model, never()).score(anyString());
+    }
+
+    @Test
+    void onlyTheChosenVideosAreUsed() throws Exception {
+        when(model.score(anyString())).thenReturn(new ScoreDraft(List.of(
+                new Score(partId(heat, 1), "好", 3, null), new Score(partId(cave, 2), "没选的视频", 3, null))));
+        JsonNode c = finished("{\"topic\":\"高温\",\"targetSeconds\":10,\"videoIds\":[" + heat + "]}");
+        assertThat(c.get("mode").asText()).isEqualTo("ONCE");
+        assertThat(c.get("pieces")).hasSize(1);
+        assertThat(c.get("pieces").get(0).get("videoId").asLong()).isEqualTo(heat);
+        mvc.perform(post("/api/compilations").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"topic\":\"高温\",\"videoIds\":[987654]}")).andExpect(status().isBadRequest());
     }
 
     @Test
