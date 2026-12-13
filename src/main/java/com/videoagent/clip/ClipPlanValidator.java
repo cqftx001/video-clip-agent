@@ -141,15 +141,16 @@ public final class ClipPlanValidator {
     /**
      * 0/1 knapsack, durations in 0.1 s (rounded up, so the result never exceeds the target).
      * value = WEIGHT[score] × duration: fill the target with as many important seconds as possible.
+     * Returns the positions of the chosen items, in order.
      */
-    static List<Scored> knapsack(List<Scored> items, long targetMs) {
-        int n = items.size();
+    public static List<Integer> knapsack(long[] durationsMs, int[] scores, long targetMs) {
+        int n = durationsMs.length;
         int cap = (int) (targetMs / 100);
         int[] w = new int[n];
         long[] v = new long[n];
         for (int i = 0; i < n; i++) {
-            w[i] = (int) ((items.get(i).durationMs() + 99) / 100);
-            v[i] = (long) WEIGHT[items.get(i).score()] * w[i];
+            w[i] = (int) ((durationsMs[i] + 99) / 100);
+            v[i] = (long) WEIGHT[scores[i]] * w[i];
         }
         long[][] best = new long[n + 1][cap + 1];   // best[i][c] = best value using items i.. with capacity c
         for (int i = n - 1; i >= 0; i--) {
@@ -158,15 +159,20 @@ public final class ClipPlanValidator {
                 if (w[i] <= c) best[i][c] = Math.max(best[i][c], best[i + 1][c - w[i]] + v[i]);
             }
         }
-        List<Scored> kept = new ArrayList<>();
+        List<Integer> kept = new ArrayList<>();
         int c = cap;
         for (int i = 0; i < n; i++) {
             if (w[i] <= c && best[i][c] == best[i + 1][c - w[i]] + v[i]) {
-                kept.add(items.get(i));
+                kept.add(i);
                 c -= w[i];
             }
         }
         return kept;
+    }
+
+    private static List<Scored> knapsack(List<Scored> items, long targetMs) {
+        return knapsack(items.stream().mapToLong(Scored::durationMs).toArray(),
+                items.stream().mapToInt(Scored::score).toArray(), targetMs).stream().map(items::get).toList();
     }
 
     /**

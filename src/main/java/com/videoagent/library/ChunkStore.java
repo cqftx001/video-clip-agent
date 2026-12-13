@@ -13,6 +13,10 @@ public class ChunkStore {
     /** A stored chunk. */
     public record Row(Long id, Long videoId, String videoTitle, int seq, String fromKey, String toKey, long startMs,
                       long endMs, String kind, String summary, String text) {
+
+        public boolean searchable() {
+            return Chunk.CONTENT.equals(kind);
+        }
     }
 
     private static final String SELECT = """

@@ -182,6 +182,64 @@ public class MediaTools {
         return sb.toString();
     }
 
+    /** A part of one video file. */
+    public record Part(Path file, long startMs, long endMs, boolean hasAudio) {
+    }
+
+    /**
+     * Joins parts of different videos. concat only accepts inputs with the same size, frame rate and sample rate,
+     * so each part is scaled into width × height (black bars instead of distortion), 30 fps, 44.1 kHz stereo.
+     */
+    public void renderParts(List<Part> parts, int width, int height, Path mp4Out) throws IOException {
+        List<String> cmd = new ArrayList<>(List.of(props.ffmpegPath(), "-y", "-v", "error"));
+        for (Part p : parts) {
+            // -ss before -i jumps there without decoding what comes before; still exact, because we re-encode.
+            cmd.addAll(List.of("-ss", sec(p.startMs()), "-t", sec(p.endMs() - p.startMs()), "-i", p.file().toString()));
+        }
+        cmd.addAll(List.of("-filter_complex", partsFilter(parts, width, height), "-map", "[outv]", "-map", "[outa]",
+                "-c:a", "aac", "-b:a", "128k", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-movflags", "+faststart", mp4Out.toString()));
+        run(cmd, 60 * 60);
+    }
+
+    static String partsFilter(List<Part> parts, int width, int height) {
+        String size = width + ":" + height;
+        StringBuilder sb = new StringBuilder();
+        StringBuilder inputs = new StringBuilder();
+        for (int k = 0; k < parts.size(); k++) {
+            sb.append('[').append(k).append(":v:0]scale=").append(size).append(":force_original_aspect_ratio=decrease,pad=")
+                    .append(size).append(":(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[v")
+                    .append(k).append("];");
+            if (parts.get(k).hasAudio()) {
+                sb.append('[').append(k).append(":a:0]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a");
+            } else {
+                sb.append("anullsrc=r=44100:cl=stereo,atrim=duration=")
+                        .append(sec(parts.get(k).endMs() - parts.get(k).startMs())).append("[a");
+            }
+            sb.append(k).append("];");
+            inputs.append("[v").append(k).append("][a").append(k).append(']');
+        }
+        return sb.append(inputs).append("concat=n=").append(parts.size()).append(":v=1:a=1[outv][outa]").toString();
+    }
+
+    private static String sec(long ms) {
+        return String.format(java.util.Locale.ROOT, "%.3f", ms / 1000.0);
+    }
+
+    /** True if the picture is higher than wide. Phones store such a video lying down plus a rotation of 90 degrees. */
+    public boolean isPortrait(Path video) throws IOException {
+        String out = run(List.of(props.ffprobePath(), "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height:stream_side_data=rotation", "-of", "default=noprint_wrappers=1",
+                video.toString()), 60);
+        java.util.Map<String, Integer> v = new java.util.HashMap<>();
+        for (String line : out.split("\n")) {
+            String[] kv = line.strip().split("=");
+            if (kv.length == 2 && kv[1].matches("-?\\d+")) v.put(kv[0], Integer.parseInt(kv[1]));
+        }
+        boolean turned = Math.abs(v.getOrDefault("rotation", 0)) % 180 == 90;
+        return (v.getOrDefault("height", 0) > v.getOrDefault("width", 0)) != turned;
+    }
+
     String run(List<String> command, int timeoutSeconds) throws IOException {
         Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
         // Reading the output blocks until the process ends, so the time limit has to run beside it.

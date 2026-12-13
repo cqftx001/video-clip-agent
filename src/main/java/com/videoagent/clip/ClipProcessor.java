@@ -14,6 +14,7 @@ import com.videoagent.analysis.VideoAnalysis;
 import com.videoagent.analysis.VideoAnalysisRepository;
 import com.videoagent.clip.ClipDto.PieceDto;
 import com.videoagent.media.MediaTools;
+import com.videoagent.media.PauseFinder;
 import com.videoagent.transcript.TranscriptSegment;
 import com.videoagent.transcript.TranscriptSegmentRepository;
 import com.videoagent.video.VideoAsset;
@@ -51,6 +52,7 @@ public class ClipProcessor {
     private final ClaimRepository claimRepository;
     private final ClipPlanner planner;
     private final MediaTools mediaTools;
+    private final PauseFinder pauseFinder;
     private final Jobs jobs;
     private final ObjectMapper mapper;
     private final AppProperties.Clip settings;
@@ -58,7 +60,7 @@ public class ClipProcessor {
 
     public ClipProcessor(ClipJobRepository jobRepository, VideoAssetRepository videoRepository,
                          TranscriptSegmentRepository segmentRepository, VideoAnalysisRepository analysisRepository,
-                         ClaimRepository claimRepository, ClipPlanner planner, MediaTools mediaTools,
+                         ClaimRepository claimRepository, ClipPlanner planner, MediaTools mediaTools, PauseFinder pauseFinder,
                          ObjectMapper mapper, AppProperties props, Jobs jobs) {
         this.jobRepository = jobRepository;
         this.videoRepository = videoRepository;
@@ -67,6 +69,7 @@ public class ClipProcessor {
         this.claimRepository = claimRepository;
         this.planner = planner;
         this.mediaTools = mediaTools;
+        this.pauseFinder = pauseFinder;
         this.jobs = jobs;
         this.mapper = mapper;
         this.settings = props.clip();
@@ -110,7 +113,7 @@ public class ClipProcessor {
 
             // 3: snap cuts into pauses.
             long t1 = System.currentTimeMillis();
-            List<long[]> silences = findPauses(source);
+            List<long[]> silences = pauseFinder.find(source);
             long duration = video.getDurationMs() == null ? Long.MAX_VALUE : video.getDurationMs();
             List<PieceDto> pieces = snapPieces(plan.pieces(), silences, settings.snapOutwardMs(), settings.snapInwardMs(), duration);
             if (pieces.isEmpty()) throw new IllegalStateException("All pieces were too short after snapping.");
@@ -145,30 +148,10 @@ public class ClipProcessor {
     }
 
     /**
-     * Pauses from ffmpeg silencedetect, plus VAD pauses when the tool is configured. Both, not one or the other:
-     * VAD finds pauses under background music, but it pads speech and merged a 0.23 s pause in clean speech that
-     * silencedetect found (real retest: a clip that had 2/2 cuts in pauses dropped to 0/2 with VAD alone).
-     */
-    private List<long[]> findPauses(Path source) throws java.io.IOException {
-        List<long[]> pauses = new ArrayList<>(
-                mediaTools.detectSilences(source, settings.silenceNoise(), settings.silenceMinSeconds()));
-        String cmd = settings.vadCommand();
-        String model = settings.vadModel();
-        if (cmd != null && !cmd.isBlank() && model != null && Files.exists(Path.of(model))) {
-            try {
-                pauses.addAll(mediaTools.detectPausesByVad(source, cmd, model, settings.silenceMinSeconds()));
-            } catch (Exception e) {
-                log.warn("VAD failed ({}), using silencedetect only", e.getMessage());
-            }
-        }
-        return pauses;
-    }
-
-    /**
      * Moves each piece's start and end into the nearest pause, keeps it inside the video, and makes sure
      * a snapped start never goes back into the previous piece. Also records where each piece starts in the clip.
      */
-    static List<PieceDto> snapPieces(List<ClipPlanValidator.Piece> pieces, List<long[]> silences, long outwardMs,
+    public static List<PieceDto> snapPieces(List<ClipPlanValidator.Piece> pieces, List<long[]> silences, long outwardMs,
                                      long inwardMs, long durationMs) {
         List<PieceDto> out = new ArrayList<>();
         long previousEnd = 0;

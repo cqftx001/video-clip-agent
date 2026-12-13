@@ -59,4 +59,29 @@ class MediaToolsTest {
                 .isInstanceOf(java.io.IOException.class).hasMessageContaining("timed out");
         assertThat(System.currentTimeMillis() - t0).isLessThan(5000);
     }
+
+    /** A lying 160x90 video with sound + an upright one without sound and with another frame rate. */
+    @Test
+    void joinsVideosOfDifferentShapes(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        MediaTools tools = new MediaTools(new com.videoagent.AppProperties(null, "ffmpeg", "ffprobe", null, null, null, null, null));
+        java.nio.file.Path lying = new org.springframework.core.io.ClassPathResource("tiny.mp4").getFile().toPath();
+        java.nio.file.Path upright = dir.resolve("upright.mp4");
+        tools.run(List.of("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=90x160:r=15:d=3", "-pix_fmt", "yuv420p",
+                upright.toString()), 60);
+        assertThat(tools.isPortrait(lying)).isFalse();
+        assertThat(tools.isPortrait(upright)).isTrue();
+        // What phones do: the picture is stored lying down, plus "turn it by 90 degrees".
+        java.nio.file.Path turned = dir.resolve("turned.mp4");
+        tools.run(List.of("ffmpeg", "-v", "error", "-display_rotation", "90", "-i", lying.toString(), "-c", "copy",
+                turned.toString()), 60);
+        assertThat(tools.isPortrait(turned)).isTrue();
+
+        java.nio.file.Path out = dir.resolve("out.mp4");
+        tools.renderParts(List.of(new MediaTools.Part(lying, 1000, 3000, true), new MediaTools.Part(upright, 500, 2000, false),
+                new MediaTools.Part(turned, 0, 1000, true)), 320, 180, out);
+        assertThat(tools.probeDurationMs(out)).isBetween(4400L, 4700L);
+        assertThat(tools.hasAudio(out)).isTrue();
+        assertThat(tools.run(List.of("ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                "stream=width,height,r_frame_rate", "-of", "csv=p=0", out.toString()), 60).strip()).isEqualTo("320,180,30/1");
+    }
 }

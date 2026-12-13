@@ -106,3 +106,8 @@ button.plain { background: none; color: #57606a; border-color: #d0d7de; }
 .hit a { font-weight: 600; color: #0969da; text-decoration: none; }
 .hit p { margin: 4px 0 0; font-size: 14px; color: #57606a; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hit p.open { display: block; }
+.clip-form input[name=topic] { flex: 1; min-width: 220px; padding: 8px 10px; font-size: 15px; }
+.note-box { white-space: pre-wrap; background: #f6f8fa; border-radius: 6px; padding: 8px 12px; font-size: 13px; line-height: 1.6; }
+#made { font-size: 14px; line-height: 1.6; }
+#made a { color: #0969da; text-decoration: none; }
+#made .clip-video { max-height: 420px; }
