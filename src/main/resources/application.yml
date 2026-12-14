@@ -36,9 +36,13 @@ spring:
         options:
           model: ${LLM_MODEL:gpt-4o-mini}
           temperature: 0.2
-    # We only use chat; turn off the other OpenAI models the starter would create.
+      # Library search. Same base URL / key. The vector column has 1024 dimensions (V2__library_search.sql).
+      embedding:
+        options:
+          model: ${EMBEDDING_MODEL:text-embedding-v4}
+          dimensions: 1024
+    # We use chat and embeddings; turn off the other OpenAI models the starter would create.
     model:
-      embedding: none
       image: none
       audio:
         speech: none

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>素材库</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header><a href="/">视频理解与精剪 Agent</a><a href="library.html">素材库</a></header>
+<main>
+  <div class="card">
+    <form id="searchForm">
+      <input name="q" maxlength="200" placeholder="想找什么内容？例如：高温能不能杀死有害的东西" required autofocus>
+      <button type="submit">搜索</button>
+    </form>
+    <p id="info" class="muted"></p>
+    <div id="hits"></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">剪一个合集</h3>
+    <form id="makeForm" class="clip-form">
+      <input name="topic" maxlength="200" placeholder="合集主题，例如：吃出来的病" required>
+      <label>最长 <input name="seconds" type="number" min="10" max="600" value="90" required> 秒</label>
+      <label title="模型换不同的说法多搜几次：大主题找得更全，但更慢，也更容易混进沾边的内容"><input name="agent" type="checkbox"> 让 Agent 多搜几次</label>
+      <button type="submit">找素材并剪辑</button>
+    </form>
+    <details id="scope" hidden><summary>只用部分视频（默认用整个素材库）</summary></details>
+    <select id="picker" hidden></select>
+    <div id="made"></div>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+const form = document.getElementById('searchForm'), info = document.getElementById('info'), hits = document.getElementById('hits');
+
+const scope = document.getElementById('scope');
+Promise.all([getJson('/api/library'), getJson('/api/videos')]).then(([all, videos]) => {
+  const ready = all.filter(l => l.status === 'DONE').map(l => l.videoId);
+  info.textContent = ready.length ? `素材库里有 ${ready.length} 个视频。` : '素材库是空的，先在首页把视频加入素材库。';
+  scope.hidden = ready.length < 2;
+  scope.insertAdjacentHTML('beforeend', videos.filter(v => ready.includes(v.id)).map(v =>
+    `<label class="scope-video"><input type="checkbox" value="${v.id}"> ${escapeHtml(v.title)}</label>`).join(''));
+}).catch(err => info.textContent = err.message);
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  info.textContent = '搜索中…';
+  try {
+    const found = await getJson('/api/library/search?q=' + encodeURIComponent(form.q.value.trim()));
+    info.textContent = found.length ? '按相关程度排序。点标题从那一段开始看，点原文展开。' : '没有找到。';
+    hits.innerHTML = found.map(c => `
+      <div class="hit">
+        <a href="video.html?id=${c.videoId}#${c.fromKey}-${c.toKey}">${escapeHtml(c.summary || c.text.slice(0, 40))}</a>
+        <div class="muted">${escapeHtml(c.videoTitle)} · ${formatMs(c.startMs)} – ${formatMs(c.endMs)}</div>
+        <p>${escapeHtml(c.text)}</p>
+      </div>`).join('');
+  } catch (err) {
+    info.textContent = '搜索失败：' + err.message;
+  }
+});
+hits.addEventListener('click', e => { if (e.target.tagName === 'P') e.target.classList.toggle('open'); });
+
+// Compilations
+const makeForm = document.getElementById('makeForm'), picker = document.getElementById('picker'), made = document.getElementById('made');
+let shown = null; // id of the compilation on screen; null = the newest
+
+async function loadMade() {
+  const all = await getJson('/api/compilations');
+  picker.hidden = all.length < 2;
+  picker.innerHTML = all.map(c => `<option value="${c.id}">#${c.id} · ${escapeHtml(c.topic)}</option>`).join('');
+  const c = all.find(x => x.id === shown) || all[0];
+  if (!c) return;
+  picker.value = c.id;
+  // Redrawing would restart a playing video, so only draw what changed.
+  const state = c.id + c.status + !!c.found;
+  if (made.dataset.state !== state) {
+    made.dataset.state = state;
+    made.innerHTML = renderMade(c);
+  }
+  if (all.some(x => x.status === 'RUNNING')) setTimeout(() => loadMade().catch(showMadeError), 2000);
+}
+
+const showMadeError = err => made.innerHTML = `<p class="error">${escapeHtml(err.message)}</p>`;
+
+function place(p, from, to) {
+  return `<a href="video.html?id=${p.videoId}#${p.from || p.fromKey}-${p.to || p.toKey}">${escapeHtml(p.videoTitle)} ${formatMs(from)} – ${formatMs(to)}</a>`;
+}
+
+function renderMade(c) {
+  let html = `<h4>${escapeHtml(c.topic)}</h4>`;
+  if (c.status === 'FAILED') return html + `<p class="error">失败：${escapeHtml(c.errorMessage || '')}</p>`;
+  if (!c.found) return html + `<p class="muted">正在找素材${c.mode === 'AGENT' ? '（模型会换不同的说法搜索）' : ''}…</p>`;
+  if (!c.found.length) html += '<p><b>素材库里没有合适的内容，所以没有剪辑。</b></p>';
+  if (c.status === 'RUNNING') html += `<p class="muted">找到 ${c.found.length} 段，正在剪辑…</p>`;
+  if (c.videoUrl) {
+    html += `<p class="muted">成片 ${formatMs(c.totalMs)} · 找素材 ${(c.findMillis / 1000).toFixed(0)} 秒 · 剪辑 ${(c.renderMillis / 1000).toFixed(0)} 秒</p>
+      <video class="clip-video" controls preload="metadata" src="${c.videoUrl}">
+        <track kind="subtitles" srclang="zh" label="中文" src="${c.vttUrl}" default></video>
+      <p><a href="${c.videoUrl}" download="compilation-${c.id}.mp4">下载视频</a> · <a href="${c.srtUrl}">下载 SRT 字幕</a></p>
+      <h4>每一段的出处</h4>
+      <ol class="pieces">${c.pieces.map(p => `<li><button class="small plain" data-seek="${p.clipStartMs}">▶ ${formatMs(p.clipStartMs)}</button>
+        ${escapeHtml(p.summary)} <span class="muted">来自 ${place(p, p.cutStartMs, p.cutEndMs)}</span></li>`).join('')}</ol>`;
+  }
+  if (c.note) html += `<p class="note-box">${escapeHtml(c.note)}</p>`;
+  const rest = c.found.filter(f => !f.used);
+  if (rest.length) {
+    html += `<details><summary>找到了但没有用的片段（${rest.length}）</summary><ul class="pieces">${rest.map(f => `<li>${escapeHtml(f.summary)}
+      <span class="muted">${f.duplicate ? '和别的片段重复' : '时长放不下'} · ${place(f, f.startMs, f.endMs)}</span></li>`).join('')}</ul></details>`;
+  }
+  if (c.toolCalls?.length) {
+    html += `<details class="toollog"><summary>Agent 的搜索过程（${c.toolCalls.length} 次）</summary>${c.toolCalls.map(t => `
+      <pre><b>${escapeHtml(t.tool)}(${escapeHtml(t.args || '')})</b>\n${escapeHtml(t.result)}</pre>`).join('')}</details>`;
+  }
+  return html;
+}
+
+makeForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const c = await getJson('/api/compilations', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic: makeForm.topic.value, targetSeconds: Number(makeForm.seconds.value),
+                             mode: makeForm.agent.checked ? 'AGENT' : 'ONCE',
+                             videoIds: [...scope.querySelectorAll('input:checked')].map(i => Number(i.value)) })
+    });
+    shown = c.id;
+    await loadMade();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+picker.addEventListener('change', () => { shown = Number(picker.value); loadMade().catch(showMadeError); });
+made.addEventListener('click', e => {
+  const ms = e.target.dataset.seek;
+  if (ms == null) return;
+  const player = made.querySelector('video');
+  player.currentTime = ms / 1000;
+  player.play();
+});
+loadMade().catch(showMadeError);
+</script>
+</body>
+</html>
