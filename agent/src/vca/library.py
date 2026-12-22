@@ -31,6 +31,9 @@ class Chunk:
     def key(self) -> str:
         return f"C{self.id}"
 
+    def __str__(self) -> str:
+        return f"{self.key}｜{self.video_title}｜{self.summary}\n{self.text}"
+
 
 SELECT = """
     select c.id, c.video_id, v.title as video_title, c.seq, c.start_ms, c.end_ms, c.kind, c.summary, c.text

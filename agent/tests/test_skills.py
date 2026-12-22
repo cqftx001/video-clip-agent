@@ -45,3 +45,9 @@ def test_two_skills_cannot_define_the_same_tool(tmp_path):
     add(tmp_path, "b", tools=TOOLS)
     with pytest.raises(ValueError, match="double"):
         SkillRegistry(tmp_path)
+
+
+def test_a_required_skill_must_exist(tmp_path):
+    add(tmp_path, "my-skill", "name: my-skill\ndescription: x\nmetadata:\n  requires: missing")
+    with pytest.raises(ValueError, match="missing"):
+        SkillRegistry(tmp_path)

@@ -1,10 +1,10 @@
 ---
 name: compare-claims
 description: 对比不同视频或不同片段对同一个问题的说法，判断一致、互补还是矛盾。用户问“说法一致吗”“有没有矛盾”“各自怎么看”时使用。
+metadata:
+  requires: library-search
 ---
 # 对比说法
-
-这个 Skill 没有自己的工具，素材用 `library-search` 查找，还没加载就先加载它。
 
 1. 把要对比的问题写成一句能回答“是/否/多少”的话。
 2. 找到相关片段后，对准备引用的每一段都用 `read_chunk` 读全文，不要只看搜索预览。

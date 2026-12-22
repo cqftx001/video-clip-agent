@@ -38,4 +38,4 @@ async def read_chunk(args: ReadArgs, run: Run) -> str:
         return f"没有 {args.id}，只能读搜索结果里出现过的片段。"
     chunks = await run.library.around(center, args.around)
     run.evidence.update({c.key: c for c in chunks})
-    return "\n\n".join(f"{c.key}｜{c.video_title}｜{c.summary}\n{c.text}" for c in chunks)
+    return "\n\n".join(map(str, chunks))
