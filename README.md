@@ -5,6 +5,8 @@
 技术栈：Java 21 · Spring Boot 3.3 · Spring Data JPA · PostgreSQL 16（pgvector 镜像）· Flyway · FFmpeg · OpenAI 兼容语音转写接口 · 原生 HTML/JS 页面。
 M2 用 Spring AI 1.1（OpenAI 兼容接口）做内容分析；M3 加了链接导入，以及能查上下文、按需抽帧看图的 Agent 模式。
 
+> 正在用 Python 重构成自主 Agent，第 1 期在 [agent/](agent/README.md)。下面写的都是 Java 版。
+
 ## 界面
 
 | 分析：一句话结论、总结、带证据的观点 | 精剪：原片里保留了哪些部分、每段为什么留下 |

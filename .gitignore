@@ -5,3 +5,5 @@ data/
 .DS_Store
 .env
 samples/*.mp4
+.venv/
+__pycache__/
