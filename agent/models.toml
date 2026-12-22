@@ -1,0 +1,18 @@
+# 按顺序使用。前一个的免费额度用完（百炼返回 AllocationQuota.FreeTierOnly）就自动换下一个。
+# 必须先在百炼控制台给每个模型打开“用完即停”，否则超出额度会直接扣费，程序也收不到这个错误。
+# extra 是只给这个模型的参数。思考内容也占额度，所以能调低的都调低。
+
+[[model]]
+name = "kimi-k3.1-pro"
+extra = { reasoning_effort = "low" }
+
+[[model]]
+name = "deepseek-v4.1-flash-1214"
+extra = { reasoning_effort = "low" }
+
+[[model]]
+name = "glm-5.4"
+
+[[model]]
+name = "qwen4-max"
+extra = { reasoning_effort = "low" }
