@@ -6,14 +6,14 @@
 
 ## 运行
 
-先用 Java 版把几个视频加入素材库，并保持 PostgreSQL 运行（`docker compose up -d`）。环境变量和 Java 版相同：
+先用 Java 版把几个视频加入素材库，并保持 PostgreSQL 运行（`docker compose up -d`）。环境变量和 Java 版相同，用百炼的密钥（检索的向量模型也在百炼上）：
 
 ```bash
 cd agent
 export LLM_API_KEY=sk-...
 export LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode   # 不带 /v1
-export LLM_MODEL=qwen3.7-plus
-export LLM_EXTRA_BODY='{"enable_thinking": false}'                   # 可选，只有千问需要
+export LLM_MODEL=kimi-k3.1-pro
+export LLM_EXTRA_BODY='{"reasoning_effort": "low"}'                  # Kimi 默认 max，又慢又贵
 uv run python -m vca.cli "这几个视频对高温杀菌的说法一致吗？"
 uv run python -m vca.cli "有没有讲隔夜菜的" --videos 3,5              # 只用这两个视频
 ```

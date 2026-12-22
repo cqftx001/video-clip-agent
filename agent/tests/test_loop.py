@@ -129,3 +129,9 @@ async def test_only_parts_that_were_shown_can_be_read(run):
     assert "没有 C5" in results(run)[1]
     assert "原文4" in results(run)[3] and "原文6" in results(run)[3]
     assert run.unknown_citations("[C6]") == []      # a neighbour that was read can be cited
+
+
+async def test_the_models_reasoning_is_sent_back_unchanged(run):
+    llm = ScriptedLlm(Reply("", LOAD.calls, reasoning="先找素材"), Reply("好"))
+    await ask(llm, run)
+    assert llm.messages[2]["reasoning_content"] == "先找素材"
